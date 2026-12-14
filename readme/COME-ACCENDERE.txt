@@ -1,0 +1,179 @@
+AMIGA VST RACK 0.21 - GUIDA RAPIDA / QUICK START GUIDE
+========================================================
+Amiga: VSTRack 0.21 - Mac: Amiga VST Bridge 1.0v
+(English below)
+
+
+ITALIANO
+========
+
+COSA TI SERVE
+-------------
+- Un Amiga con Vampire V4 e AmigaOS 3.x, con uno stack TCP/IP
+  (provato con Miami).
+- Un Mac (Apple Silicon o Intel, macOS 12.3 o piu' nuovo) nella stessa
+  rete di casa dell'Amiga. Meglio tutti e due col cavo, non Wi-Fi.
+- AudioGridderServer sul Mac: gratuito, di altri autori, NON incluso.
+  E' lui che carica i plugin VST3/AU. Cercalo con il nome
+  "AudioGridder" e installalo prima di tutto il resto.
+
+
+1. PREPARARE IL MAC (una volta sola)
+------------------------------------
+a) Installa e apri AudioGridderServer. La prima volta controlla tutti
+   i plugin del Mac: puo' metterci parecchio, lascialo finire.
+   Consiglio: dove puoi scegliere, usa i plugin VST3.
+b) Copia sul Mac il file Mac/Amiga VST Bridge.zip di questo pacchetto,
+   aprilo con un doppio clic e sposta "Amiga VST Bridge" in
+   Applicazioni.
+c) Apri Amiga VST Bridge. macOS chiedera' i permessi:
+   - "Rete locale": Consenti (senza, il Bridge non parla con l'Amiga);
+   - "Registrazione schermo" e "Accessibilita'" (Impostazioni di
+     Sistema > Privacy e sicurezza): attivali per Amiga VST Bridge.
+     Servono per vedere e usare la finestra dei plugin dall'Amiga.
+   Dopo aver dato i permessi, chiudi e riapri il Bridge.
+d) Nella finestra del Bridge, alla riga "Mac", leggi l'indirizzo del
+   tuo Mac (per esempio 192.168.1.20). Ti serve tra un attimo.
+
+
+2. PREPARARE L'AMIGA (una volta sola)
+-------------------------------------
+a) Copia la cartella AmigaVSTRack dove vuoi (per esempio Work:).
+   Tutti i programmi devono restare INSIEME nella stessa cartella:
+   VSTRack lancia da solo RackA1, RackFinestra e VSTKeys.
+b) Accendi la rete (Miami o il tuo stack) e apri VSTRack.
+c) Menu Impostazioni > Preferenze: nel campo "Bridge (indirizzo)"
+   scrivi l'indirizzo del Mac letto al punto 1d, poi salva.
+   (In alternativa: tooltype BRIDGE=indirizzo nell'icona di VSTRack.)
+d) In alto nel rack i LED "Bridge" e "AGS" (AudioGridderServer)
+   devono diventare VERDI.
+
+
+3. OGNI VOLTA CHE VUOI SUONARE
+------------------------------
+Ordine giusto: prima il Mac, poi l'Amiga.
+1. Mac: apri AudioGridderServer e aspetta che sia pronto.
+2. Mac: apri Amiga VST Bridge. Poi il Mac puoi anche non toccarlo piu'.
+3. Amiga: accendi la rete e apri VSTRack.
+4. In un posto del rack scegli un plugin dall'elenco (c'e' la
+   ricerca), il suo canale MIDI e il canale Arne d'uscita (4-15).
+   Il suono parte da solo. Con GUI apri la finestra del plugin
+   sull'Amiga e la usi con mouse, rotellina e tastiera.
+5. Progetto > Salva... conserva plugin, impostazioni e suoni;
+   Progetto > Apri... li ricarica.
+
+
+4. DA DOVE ARRIVANO LE NOTE
+---------------------------
+- Una tastiera MIDI o un programma con camd.library: menu MIDI,
+  scegli l'ingresso.
+- OctaMED SoundStudio, senza cavo: menu MIDI > "Attiva MED".
+  In OctaMED: menu MIDI > MIDI Active; ogni strumento con MIDICh
+  uguale al canale MIDI del posto nel rack e VOLUME sopra 0
+  (con volume 0 OctaMED non manda note).
+- La tastiera a schermo: Finestre > Tastiera (VSTKeys), Amiga+K.
+
+
+5. CONSIGLI IMPORTANTI
+----------------------
+- Usa "Canali Arne" come uscita (Preferenze > Uscita audio).
+  AHI sulla V4 usa gli stessi canali di Paula e litiga con OctaMED.
+- La rete della V4 regge circa 600 KB/s e ogni canale Arne in uso ne
+  costa circa 190. Piu' plugin possono stare sullo STESSO canale Arne:
+  usa pochi canali diversi.
+- Riserva audio (Preferenze): corta = meno ritardo, lunga = piu'
+  sicura. AUTOMATICA parte corta e si allunga solo se servono.
+- Gli effetti del FX partono spenti (FX OFF): accendili solo quando
+  servono, il Mac lavora meno.
+- Mentre suoni, non fare lavori pesanti sul Mac (download grossi,
+  tante schede del browser): possono creare piccoli buchi nel suono.
+- Il Mac non deve andare in stop mentre suoni.
+
+
+6. SE QUALCOSA NON VA
+---------------------
+- LED Bridge rosso: il Bridge non e' acceso, oppure l'indirizzo nelle
+  Preferenze non e' quello del Mac (riguarda il punto 1d), oppure il
+  permesso "Rete locale" sul Mac e' stato negato.
+- LED AGS rosso: AudioGridderServer non e' aperto o sta
+  ancora controllando i plugin.
+- Nessun suono: guarda volume e MUTE del posto, il canale Arne, e che
+  il canale MIDI del posto sia quello che suoni.
+- La finestra del plugin e' nera o i clic non arrivano: mancano i
+  permessi "Registrazione schermo" / "Accessibilita'" sul Mac.
+- Un plugin non si carica: alcuni non vanno con AudioGridderServer;
+  prova la sua versione VST3 (o VST) al posto di quella AU.
+
+Tutto il resto e' in AmigaVSTRack.readme.
+
+
+ENGLISH
+=======
+
+WHAT YOU NEED
+-------------
+- An Amiga with a Vampire V4 and AmigaOS 3.x with a TCP/IP stack
+  (tested with Miami).
+- A Mac (Apple Silicon or Intel, macOS 12.3 or newer) on the same home
+  network. Cables are better than Wi-Fi.
+- AudioGridderServer on the Mac: free, by other authors, NOT included.
+  It loads the VST3/AU plugins. Search for "AudioGridder" and install
+  it first.
+
+1. PREPARE THE MAC (once)
+a) Install and open AudioGridderServer. The first time it checks all
+   the plugins of the Mac: it can take a while, let it finish.
+   Tip: when you can choose, use the VST3 plugins.
+b) Copy Mac/Amiga VST Bridge.zip from this package to the Mac, open
+   it and move "Amiga VST Bridge" to Applications.
+c) Open Amiga VST Bridge. macOS asks for permissions:
+   - "Local Network": Allow (without it the Bridge cannot talk to the
+     Amiga);
+   - "Screen Recording" and "Accessibility" (System Settings > Privacy
+     & Security): turn them on for Amiga VST Bridge, to see and use the
+     plugin windows from the Amiga.
+   Then quit and reopen the Bridge.
+d) In the Bridge window, on the "Mac" line, read the address of your
+   Mac (for example 192.168.1.20).
+
+2. PREPARE THE AMIGA (once)
+a) Copy the AmigaVSTRack drawer wherever you like. Keep all the
+   programs TOGETHER: VSTRack starts RackA1, RackFinestra and VSTKeys.
+b) Start the network and open VSTRack.
+c) Menu Impostazioni (Settings) > Preferenze (Preferences): in
+   "Bridge (indirizzo)" type the address from step 1d and save.
+   (Or: tooltype BRIDGE=address in the VSTRack icon.)
+d) The "Bridge" and "AGS" (AudioGridderServer) LEDs at the top of the
+   rack turn GREEN.
+
+3. EVERY TIME
+First the Mac (AudioGridderServer, then Amiga VST Bridge), then the
+Amiga (network, then VSTRack). Choose a plugin in a rack slot, its MIDI
+channel and its Arne output channel (4-15). GUI opens the plugin window
+on the Amiga. Progetto > Salva / Apri saves and loads whole projects.
+
+4. NOTES
+- MIDI keyboard or camd.library programs: MIDI menu, choose the input.
+- OctaMED SoundStudio without cable: MIDI menu > "Attiva MED"; in
+  OctaMED MIDI Active, MIDICh = the slot's MIDI channel, VOLUME > 0.
+- On-screen keyboard: Amiga+K.
+
+5. TIPS
+- Use "Canali Arne" (Arne channels) as output, not AHI, on a V4.
+- The V4 network takes about 600 KB/s; every Arne channel in use costs
+  about 190. Several plugins can share ONE Arne channel.
+- Audio reserve: short = less delay, long = safer, AUTOMATICA adapts.
+- FX rows start OFF: switch effects on only when needed.
+- Keep the Mac quiet and awake while playing.
+
+6. TROUBLE
+- Bridge LED red: Bridge not running, wrong address in Preferences, or
+  "Local Network" permission denied on the Mac.
+- AGS LED red: AudioGridderServer closed or still scanning.
+- Plugin window black or clicks lost: Screen Recording / Accessibility
+  permissions missing.
+- A plugin does not load: try its VST3 (or VST) version instead of AU.
+
+Everything else is in AmigaVSTRack.readme.
+
+Amiga VST Rack by SkIzZoLFs / LfsCrew - GPL v3
