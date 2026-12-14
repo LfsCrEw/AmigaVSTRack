@@ -1,16 +1,17 @@
-Short:        Play Mac VST3/AU plugins from your Vampire V4
+Short:        Play Mac VST3/AU plugins from your Amiga
 Author:       SkIzZoLFs / LfsCrew
 Type:         mus/misc
 Version:      0.21 (beta)
-Architecture: m68k-amigaos >= 3.1 (Vampire V4, SAGA/Arne)
-Requires:     Vampire V4, TCP/IP (tested: Miami), a Mac on the network
+Architecture: m68k-amigaos >= 3.1 (68020+, RTG; Vampire V4 Arne or AHI)
+Requires:     68020+, RTG, TCP/IP (tested: Miami), Vampire V4 or AHI, a Mac
 
 ENGLISH
 =======
 
 What is Amiga VST Rack?
 -----------------------
-Amiga VST Rack turns your Mac into a sound module for your Vampire V4.
+Amiga VST Rack turns your Mac into a sound module for your Amiga
+(best on a Vampire V4, also through AHI on other Amigas).
 The synths and effects installed on the Mac (VST3 and Audio Unit plugins)
 are loaded, played and controlled from the Amiga, in a classic 19" rack
 window. The sound comes back to the Amiga over the network and plays on the
@@ -57,7 +58,10 @@ What you can do
 Requirements
 ------------
 Amiga side:
-- Vampire V4 (Arne 16-bit channels are used for playback).
+- 68020 or better and an RTG graphics card (cybergraphics.library:
+  CyberGraphX or Picasso96/P96).
+- Sound: Vampire V4 with its Arne 16-bit channels (recommended, tested),
+  or any Amiga with AHI (Paula or a sound card; less tested).
 - AmigaOS 3.x with a bsdsocket TCP/IP stack (tested with Miami).
 - camd.library only if you want MIDI from a keyboard or other programs.
 - OctaMED SoundStudio for the OctaMED integration.
@@ -124,7 +128,8 @@ ITALIANO
 
 Cos'è Amiga VST Rack?
 ---------------------
-Amiga VST Rack trasforma il Mac in un modulo sonoro per la tua Vampire V4.
+Amiga VST Rack trasforma il Mac in un modulo sonoro per il tuo Amiga
+(al meglio su Vampire V4, anche con AHI sugli altri Amiga).
 I synth e gli effetti installati sul Mac (plugin VST3 e Audio Unit) si
 caricano, si suonano e si comandano dall'Amiga, in una finestra a forma di
 rack da studio. Il suono torna all'Amiga in rete e suona sui canali Arne
@@ -173,7 +178,10 @@ Cosa puoi fare
 Cosa serve
 ----------
 Sull'Amiga:
-- Vampire V4 (il suono esce dai canali Arne a 16 bit).
+- 68020 o superiore e una scheda grafica RTG (cybergraphics.library:
+  CyberGraphX o Picasso96/P96).
+- Suono: Vampire V4 con i canali Arne a 16 bit (consigliato, provato),
+  oppure qualunque Amiga con AHI (Paula o scheda audio; meno provato).
 - AmigaOS 3.x con uno stack TCP/IP bsdsocket (provato con Miami).
 - camd.library solo se vuoi il MIDI da una tastiera o da altri programmi.
 - OctaMED SoundStudio per l'uso con OctaMED.

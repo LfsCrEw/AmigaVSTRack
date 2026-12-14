@@ -9,8 +9,13 @@ ITALIANO
 
 COSA TI SERVE
 -------------
-- Un Amiga con Vampire V4 e AmigaOS 3.x, con uno stack TCP/IP
-  (provato con Miami).
+- Un Amiga con 68020 o superiore, AmigaOS 3.x, una scheda grafica RTG
+  (cybergraphics.library: CyberGraphX o Picasso96/P96) e uno stack
+  TCP/IP (provato con Miami).
+- Per il suono, una di queste due strade:
+  * Vampire V4: canali Arne a 16 bit (la strada consigliata e provata);
+  * qualunque altro Amiga (anche le altre Vampire): uscita AHI, con
+    Paula o con una scheda audio. Questa strada e' meno provata.
 - Un Mac (Apple Silicon o Intel, macOS 12.3 o piu' nuovo) nella stessa
   rete di casa dell'Amiga. Meglio tutti e due col cavo, non Wi-Fi.
 - AudioGridderServer sul Mac: gratuito, di altri autori, NON incluso.
@@ -76,10 +81,13 @@ Ordine giusto: prima il Mac, poi l'Amiga.
 
 5. CONSIGLI IMPORTANTI
 ----------------------
-- Usa "Canali Arne" come uscita (Preferenze > Uscita audio).
+- Sulla V4 usa "Canali Arne" come uscita (Preferenze > Uscita audio):
   AHI sulla V4 usa gli stessi canali di Paula e litiga con OctaMED.
+  Sugli altri Amiga scegli "AHI": tutto il rack esce da un'uscita sola.
+  Un'idea: un Amiga dedicato al rack (AHI + MIDI via camd), suonato
+  col cavo MIDI da un secondo Amiga con OctaMED o un sequencer.
 - La rete della V4 regge circa 600 KB/s e ogni canale Arne in uso ne
-  costa circa 190. Piu' plugin possono stare sullo STESSO canale Arne:
+  costa circa 190 (con AHI c'e' un canale solo). Piu' plugin possono stare sullo STESSO canale Arne:
   usa pochi canali diversi.
 - Riserva audio (Preferenze): corta = meno ritardo, lunga = piu'
   sicura. AUTOMATICA parte corta e si allunga solo se servono.
@@ -112,8 +120,13 @@ ENGLISH
 
 WHAT YOU NEED
 -------------
-- An Amiga with a Vampire V4 and AmigaOS 3.x with a TCP/IP stack
-  (tested with Miami).
+- An Amiga with a 68020 or better, AmigaOS 3.x, an RTG graphics card
+  (cybergraphics.library: CyberGraphX or Picasso96/P96) and a TCP/IP
+  stack (tested with Miami).
+- For the sound, one of two ways:
+  * Vampire V4: 16-bit Arne channels (recommended and tested);
+  * any other Amiga (other Vampires too): AHI output, with Paula or a
+    sound card. This way is less tested.
 - A Mac (Apple Silicon or Intel, macOS 12.3 or newer) on the same home
   network. Cables are better than Wi-Fi.
 - AudioGridderServer on the Mac: free, by other authors, NOT included.
@@ -159,7 +172,8 @@ on the Amiga. Progetto > Salva / Apri saves and loads whole projects.
 - On-screen keyboard: Amiga+K.
 
 5. TIPS
-- Use "Canali Arne" (Arne channels) as output, not AHI, on a V4.
+- On a V4 use "Canali Arne" (Arne channels) as output, not AHI.
+  On other Amigas choose "AHI": the whole rack plays on one output.
 - The V4 network takes about 600 KB/s; every Arne channel in use costs
   about 190. Several plugins can share ONE Arne channel.
 - Audio reserve: short = less delay, long = safer, AUTOMATICA adapts.
