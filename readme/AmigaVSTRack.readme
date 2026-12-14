@@ -1,0 +1,236 @@
+Short:        Play Mac VST3/AU plugins from your Vampire V4
+Author:       SkIzZoLFs / LfsCrew
+Type:         mus/misc
+Version:      0.21 (beta)
+Architecture: m68k-amigaos >= 3.1 (Vampire V4, SAGA/Arne)
+Requires:     Vampire V4, TCP/IP (tested: Miami), a Mac on the network
+
+ENGLISH
+=======
+
+What is Amiga VST Rack?
+-----------------------
+Amiga VST Rack turns your Mac into a sound module for your Vampire V4.
+The synths and effects installed on the Mac (VST3 and Audio Unit plugins)
+are loaded, played and controlled from the Amiga, in a classic 19" rack
+window. The sound comes back to the Amiga over the network and plays on the
+Arne channels of the Vampire, together with your Amiga software.
+
+You make music on the Amiga. The Mac just does the heavy lifting.
+
+What you can do
+---------------
+- Load up to 16 plugins in the rack (8 slots on screen), choosing them from
+  a searchable list of everything installed on the Mac.
+- Open the plugin's own window ON THE AMIGA and use it with the Amiga mouse
+  (mouse wheel included): knobs, preset lists, pages... as on the Mac.
+- Give every slot its own MIDI channel (1-16 or all), its own Arne channel
+  (4-15), volume (steps of 5) and MUTE.
+- Play the plugins:
+    * from OctaMED SoundStudio: notes go to the plugins over the network,
+      no cable needed ("Attiva MED");
+    * from a MIDI keyboard connected to the Amiga (via camd.library);
+    * from any program that sends MIDI through camd.library;
+    * from the on-screen KEYBOARD (VSTKeys): mouse or Amiga keyboard.
+- A MIDI LED on every slot blinks when that slot receives notes.
+- Type values into the plugin windows from the Amiga keyboard: click the
+  number under a knob, type the value, press Return. Amiga+C/V/X/A/Z work
+  as copy, paste, cut, select all and undo.
+- MIXER: 8 faders, one per rack slot, tied to the slot volume. Drag for any
+  value, "-" "+" or the mouse wheel for steps of 5, and MUTE.
+- FX: 4 rows; each row takes an Arne channel (or all of them), sends it
+  through up to 3 effect plugins in a chain and out to an Arne channel,
+  with its own volume, MUTE and FX ON/OFF (bypass). Click the INPUT or
+  OUTPUT value to pick it from a list.
+  Rows start with FX OFF: effects work only when you switch them on, and
+  a muted row stops its effects too, so the Mac does less work.
+- Delay compensation: when one part goes through a slow effect, the rest
+  of the plugins wait for it, so everything stays together.
+- REC: record everything that comes out of the rack, as 24-bit WAV or
+  AIFF, to a folder on the Mac or on the Amiga.
+- Save and open complete projects: plugins, settings and the full state of
+  every plugin (sounds, presets, tweaks), plus a text file for your notes.
+- Own public screen "AMIGAVSTRACK" or the Workbench, as you like.
+- Audio reserve: MINIMA, CORTISSIMA, CORTA, MEDIA, LUNGA or AUTOMATICA
+  (starts short and grows only if the sound has holes).
+
+Requirements
+------------
+Amiga side:
+- Vampire V4 (Arne 16-bit channels are used for playback).
+- AmigaOS 3.x with a bsdsocket TCP/IP stack (tested with Miami).
+- camd.library only if you want MIDI from a keyboard or other programs.
+- OctaMED SoundStudio for the OctaMED integration.
+
+Mac side:
+- macOS on the same local network as the Amiga (tested on Apple Silicon).
+- AudioGridder Server (free, third party, install it separately): it hosts
+  the plugins. Amiga VST Rack does not include it.
+- "Amiga VST Bridge.app" (included, folder Mac, version 1.0v or newer),
+  which connects the Amiga, the plugins and the sound. Start it with a
+  double click. Universal: Apple Silicon and Intel, macOS 12.3 or newer.
+- Screen Recording and Accessibility permissions for the Bridge, so the
+  plugin windows can be shown and used from the Amiga.
+
+Arne channels or AHI?
+---------------------
+On a Vampire V4 use "Arne channels" (Preferences -> output). Arne channels
+0-3 are the Paula channels, and AHI on the V4 uses them too: AHI and
+OctaMED would fight over the same channels.
+The AHI output is meant for other setups: for example an Amiga with just
+Paula (or any AHI card) running the rack and receiving MIDI through camd,
+played by cable from a second Amiga with OctaMED or any sequencer.
+
+Using OctaMED SoundStudio
+-------------------------
+1. In the rack: Preferences -> "Attiva MED" -> "Si', senza cavo"
+   (the program is in Italian for now; English is planned).
+2. In OctaMED: MIDI menu -> MIDI Active.
+3. Pick an instrument slot, open Instrument Parameters and set:
+   MIDICh (1-16, the same channel as the rack slot), a name, and a VOLUME
+   above zero (an instrument with volume 0 sends no notes).
+4. Write notes with that instrument and press Play.
+Tip: if the sound is very low, use the instrument's Transpose (+12/+24).
+
+Good to know
+------------
+- Sound travels over the network: use a cabled network, not Wi-Fi.
+- The V4 network has a limit (about 600 KB/s): every Arne channel in use
+  costs about 188 KB/s. Use few channels, and avoid big copies over the
+  same network while playing.
+- The plugin window shares the same network: the Bridge (1.0u or newer)
+  gives it only what the audio leaves free, so plugins with animated
+  graphics update more slowly when many channels are playing.
+- Heavy work on the Mac while playing (downloads, many browser tabs) can
+  cause short holes; with a short reserve, keep the Mac quiet.
+- The audio reserve adds a small fixed delay: choose the shortest one that
+  sounds clean on your system, or AUTOMATICA.
+- Effects with a big delay (some mastering plugins: 70-120 ms) delay the
+  whole VST sound against the OctaMED samples. Use their low-latency mode
+  when you can.
+- Do not rebuild or replace the Bridge app while it is running.
+- This is a beta: save your projects often.
+
+Credits
+-------
+Amiga VST Rack by SkIzZoLFs / LfsCrew.
+VST is a trademark of Steinberg Media Technologies GmbH. Audio Unit and
+macOS are trademarks of Apple Inc. AudioGridder is a separate product by
+its own authors.
+
+
+ITALIANO
+========
+
+Cos'è Amiga VST Rack?
+---------------------
+Amiga VST Rack trasforma il Mac in un modulo sonoro per la tua Vampire V4.
+I synth e gli effetti installati sul Mac (plugin VST3 e Audio Unit) si
+caricano, si suonano e si comandano dall'Amiga, in una finestra a forma di
+rack da studio. Il suono torna all'Amiga in rete e suona sui canali Arne
+della Vampire, insieme ai tuoi programmi Amiga.
+
+La musica la fai sull'Amiga. Il Mac fa solo la fatica.
+
+Cosa puoi fare
+--------------
+- Caricare fino a 16 plugin nel rack (8 posti a schermo), scegliendoli da un
+  elenco con ricerca di tutto ciò che è installato sul Mac.
+- Aprire la finestra del plugin SULL'AMIGA e usarla con il mouse dell'Amiga
+  (rotellina compresa): manopole, liste dei preset, pagine... come sul Mac.
+- Dare a ogni posto il suo canale MIDI (1-16 o tutti), il suo canale Arne
+  (4-15), volume (a passi di 5) e MUTE.
+- Suonare i plugin:
+    * da OctaMED SoundStudio: le note arrivano ai plugin in rete, senza
+      bisogno di cavi ("Attiva MED");
+    * da una tastiera MIDI collegata all'Amiga (tramite camd.library);
+    * da qualunque programma che manda MIDI con camd.library;
+    * dalla TASTIERA a schermo (VSTKeys): mouse o tastiera dell'Amiga.
+- Un LED MIDI su ogni posto lampeggia quando quel posto riceve note.
+- Scrivere i valori nelle finestre dei plugin con la tastiera dell'Amiga:
+  clic sul numero sotto una manopola, scrivi il valore, Invio.
+  Amiga+C/V/X/A/Z fanno copia, incolla, taglia, seleziona tutto, annulla.
+- MIXER: 8 fader, uno per ogni posto del rack, legati al suo volume.
+  Trascinando metti qualunque valore, "-" "+" o la rotellina vanno a passi
+  di 5, e c'è il MUTE.
+- FX: 4 righe; ogni riga prende un canale Arne (o tutti), lo fa passare in
+  fila per un massimo di 3 plugin di effetti e lo manda su un canale Arne,
+  con volume, MUTE e FX ON/OFF (bypass). Clic sul valore di INGRESSO o
+  USCITA per sceglierlo da una lista.
+  Le righe partono FX OFF: gli effetti lavorano solo quando li accendi, e
+  una riga in MUTE ferma anche i suoi effetti, così il Mac fatica meno.
+- Compensazione del ritardo: se una parte passa da un effetto lento, le
+  altre la aspettano, così tutto resta insieme.
+- REC: registrare tutto quello che esce dal rack, in WAV o AIFF a 24 bit,
+  in una cartella del Mac o dell'Amiga.
+- Salvare e aprire progetti completi: plugin, impostazioni e lo stato intero
+  di ogni plugin (suoni, preset, ritocchi), più un file di testo per gli
+  appunti.
+- Schermo pubblico proprio "AMIGAVSTRACK" o il Workbench, a scelta.
+- Riserva audio: MINIMA, CORTISSIMA, CORTA, MEDIA, LUNGA o AUTOMATICA
+  (parte corta e si allunga solo se il suono ha dei buchi).
+
+Cosa serve
+----------
+Sull'Amiga:
+- Vampire V4 (il suono esce dai canali Arne a 16 bit).
+- AmigaOS 3.x con uno stack TCP/IP bsdsocket (provato con Miami).
+- camd.library solo se vuoi il MIDI da una tastiera o da altri programmi.
+- OctaMED SoundStudio per l'uso con OctaMED.
+
+Sul Mac:
+- macOS sulla stessa rete locale dell'Amiga (provato su Apple Silicon).
+- AudioGridder Server (gratuito, di altri autori, da installare a parte):
+  è lui che ospita i plugin. Amiga VST Rack non lo contiene.
+- "Amiga VST Bridge.app" (incluso, cartella Mac, versione 1.0v o più
+  nuova), che collega Amiga, plugin e suono. Si avvia con un doppio clic.
+  Universale: Apple Silicon e Intel, macOS 12.3 o più nuovo.
+- I permessi "Registrazione schermo" e "Accessibilità" per il Bridge, così
+  le finestre dei plugin si vedono e si usano dall'Amiga.
+
+Canali Arne o AHI?
+------------------
+Sulla Vampire V4 usa "Canali Arne" (Preferenze -> uscita). I canali Arne
+0-3 sono quelli di Paula, e sulla V4 anche AHI usa quelli: AHI e OctaMED
+si contenderebbero gli stessi canali.
+L'uscita AHI è pensata per altri sistemi: per esempio un Amiga con la sola
+Paula (o una scheda AHI qualunque) che fa girare il rack e riceve il MIDI
+con camd, suonato via cavo MIDI da un secondo Amiga con OctaMED o un
+sequencer.
+
+Usare OctaMED SoundStudio
+-------------------------
+1. Nel rack: Preferenze -> "Attiva MED" -> "Si', senza cavo".
+2. In OctaMED: menu MIDI -> MIDI Active.
+3. Scegli un posto strumento, apri Instrument Parameters e imposta:
+   MIDICh (1-16, lo stesso canale del posto nel rack), un nome e un VOLUME
+   sopra zero (uno strumento con volume 0 non manda note).
+4. Scrivi le note con quello strumento e premi Play.
+Consiglio: se il suono è molto basso, usa il Transpose dello strumento
+(+12/+24).
+
+Da sapere
+---------
+- Il suono viaggia in rete: meglio una rete via cavo, non il Wi-Fi.
+- La rete della V4 ha un limite (circa 600 KB/s): ogni canale Arne in uso
+  costa circa 188 KB/s. Usa pochi canali ed evita copie grandi sulla stessa
+  rete mentre suoni.
+- La finestra del plugin usa la stessa rete: il Bridge (dalla 1.0u) le
+  lascia solo quello che l'audio non usa, quindi i plugin con grafica
+  animata si aggiornano più lenti quando suonano tanti canali.
+- Lavori pesanti sul Mac mentre suoni (download, tante schede del browser)
+  possono dare piccoli buchi; con la riserva corta tieni il Mac tranquillo.
+- La riserva audio aggiunge un piccolo ritardo fisso: scegli la più corta
+  che sul tuo sistema suona pulita, oppure AUTOMATICA.
+- Gli effetti con molto ritardo (alcuni plugin di mastering: 70-120 ms)
+  ritardano tutto il suono VST rispetto ai sample di OctaMED. Se hanno un
+  modo "a bassa latenza", usalo.
+- Non ricompilare né sostituire l'app del Bridge mentre è accesa.
+- È una beta: salva spesso i tuoi progetti.
+
+Crediti
+-------
+Amiga VST Rack di SkIzZoLFs / LfsCrew.
+VST è un marchio di Steinberg Media Technologies GmbH. Audio Unit e macOS
+sono marchi di Apple Inc. AudioGridder è un prodotto separato dei suoi
+autori.

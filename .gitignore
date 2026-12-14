@@ -1,0 +1,9 @@
+.DS_Store
+amiga/obj/
+amiga/bin/
+amiga/compat/graphics/
+amiga/compat/devices/
+mac/bridge-swift/.build/
+mac/bridge-swift/*.app
+__pycache__/
+*.o
