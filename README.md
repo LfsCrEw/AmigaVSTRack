@@ -4,7 +4,7 @@
 
 Play the VST3 and Audio Unit plugins of your Mac from your **Amiga** — best on a **Vampire V4** (Arne channels), also through **AHI** on any 68020+ Amiga with RTG.
 The plugins live on the Mac; you load, play and tweak them from a 19" rack window on the Amiga,
-and their sound comes back over the network to the Arne channels of the Vampire, together with your Amiga software
+and their sound comes back over the network to the Amiga (Arne channels on a Vampire V4, or AHI), together with your Amiga software
 (OctaMED SoundStudio included, no MIDI cable needed).
 
 *You make music on the Amiga. The Mac just does the heavy lifting.*
@@ -119,7 +119,7 @@ repository. VST is a trademark of Steinberg Media Technologies GmbH; Audio Unit 
 ## Italiano
 
 Suona i plugin VST3 e Audio Unit del Mac dal tuo **Amiga**: al meglio con **Vampire V4** (canali Arne), ma anche con **AHI** su qualunque Amiga 68020+ con scheda grafica RTG. I plugin stanno sul Mac; dall'Amiga li carichi,
-li suoni e li regoli in una finestra a forma di rack, e il suono torna in rete sui canali Arne della Vampire, insieme
+li suoni e li regoli in una finestra a forma di rack, e il suono torna in rete all'Amiga (canali Arne sulla V4, oppure AHI), insieme
 ai tuoi programmi Amiga (OctaMED SoundStudio compreso, senza cavo MIDI).
 
 **Serve AudioGridderServer** (gratuito, di altri autori, non incluso): è lui che ospita i plugin. Va installato sul
