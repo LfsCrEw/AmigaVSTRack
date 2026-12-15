@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/icons/rack.png" width="200" alt="Amiga VST Rack icon"></p>
+
 # Amiga VST Rack
 
 Play the VST3 and Audio Unit plugins of your Mac from your **Amiga** — best on a **Vampire V4** (Arne channels), also through **AHI** on any 68020+ Amiga with RTG.
@@ -12,6 +14,38 @@ By **SkIzZoLFs / LfsCrew** — beta, version **0.21** (Amiga) / **1.0v** (Mac Br
 > **AudioGridderServer is required.** The Bridge does not host the plugins itself: it asks
 > [AudioGridder](https://github.com/apohl79/audiogridder) Server (free, by other authors, **not included**) to load and
 > run them. Install it on the Mac and start it before the Bridge. Tested with AudioGridderServer 1.2.0 on Apple Silicon.
+
+## What it looks like
+
+![The whole rack on its own screen](docs/screenshots/esempio1.jpg)
+*The rack with four plugins loaded (Mini V3, Battery 4, Cymatics Quake, SampleTank 4), the FX rows, REC, the 8‑fader
+MIXER and the VSTKeys keyboard — all on the Amiga.*
+
+| | |
+|---|---|
+| ![Mini V3 on the Amiga](docs/screenshots/vst1.jpg) | ![Battery 4 on the Amiga](docs/screenshots/vst2.jpg) |
+| *Arturia Mini V3: the plugin's own window, played with the Amiga mouse.* | *Native Instruments Battery 4 on the Amiga.* |
+| ![Choosing a plugin](docs/screenshots/plugs_windows.jpg) | ![Empty rack](docs/screenshots/esempio2.jpg) |
+| *Choosing a plugin: every instrument on the Mac, grouped by format and maker, with search.* | *A fresh rack, ready to load.* |
+| ![MIXER](docs/screenshots/mixer.jpg) | ![FX](docs/screenshots/EFX.jpg) |
+| *MIXER: one fader per rack slot, steps of 5 or any value.* | *FX: 4 rows, up to 3 effects each, with delay compensation.* |
+| ![REC](docs/screenshots/REC.jpg) | ![Preferences](docs/screenshots/Preference.jpg) |
+| *REC: everything the rack plays, to 24‑bit WAV/AIFF on the Mac or the Amiga.* | *Preferences: Bridge address, MIDI, OctaMED without cable, audio reserve, output.* |
+
+![AHI output](docs/screenshots/pref_AHI.jpg)
+*Output through AHI, for Amigas without Arne: any AHI mode, any frequency.*
+
+### Icons
+
+<p>
+<img src="docs/icons/rack.png" width="140" alt="VSTRack">
+<img src="docs/icons/vstkeys.png" width="140" alt="VSTKeys">
+<img src="docs/icons/drawer.png" width="140" alt="Drawer">
+<img src="docs/icons/readme.png" width="140" alt="Readme">
+<img src="docs/icons/readme-vst.png" width="140" alt="Readme VST">
+</p>
+
+*Original artwork of the program icons (PNG), by SkIzZoLFs / LfsCrew.*
 
 ## How it works
 
@@ -44,6 +78,7 @@ By **SkIzZoLFs / LfsCrew** — beta, version **0.21** (Amiga) / **1.0v** (Mac Br
 | `mac/bridge-python/` | The first Bridge, in Python (history; replaced by the Swift one) |
 | `prove/` | Measuring and test programs of the first phases (network bandwidth, drawing, LZ4, CAMD, serial MIDI) |
 | `readme/` | The Aminet‑style readme (English + Italian) |
+| `docs/` | Screenshots and the program icons (PNG) |
 
 Ready‑to‑use packages are in the [Releases](../../releases).
 
