@@ -59,7 +59,7 @@ MIXER and the VSTKeys keyboard — all on the Amiga.*
  └──────────────┘                           └──────────────────┘
 ```
 
-- **VSTRack** – the rack: 16 slots, MIDI channel / Arne channel / volume / MUTE per slot, MIXER (8 faders),
+- **VSTRack** – the rack: 8 instrument slots, MIDI channel / Arne channel / volume / MUTE per slot, MIXER (8 faders),
   FX (4 rows × 3 effects with delay compensation), REC (24‑bit WAV/AIFF), projects with the full plugin state.
 - **RackA1** – one per Arne channel: asks the Mac for sound and plays it on Arne (16‑bit stereo).
   **RackAHI** – the same through AHI, for Amigas without Arne.
