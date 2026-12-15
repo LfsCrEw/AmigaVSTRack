@@ -1,0 +1,73 @@
+AMIGA VST BRIDGE 1.0v - PRIMO AVVIO SUL MAC / FIRST START ON THE MAC
+=====================================================================
+
+ITALIANO
+--------
+Amiga VST Bridge e' gratuito e non e' firmato con un certificato Apple a
+pagamento. Per questo la prima volta macOS (Gatekeeper) lo blocca con un
+messaggio come "Apple non puo' verificare che Amiga VST Bridge sia privo
+di malware" oppure "non puo' essere aperto". Non e' un difetto dell'app:
+va solo autorizzata UNA volta.
+
+1. Sposta "Amiga VST Bridge.app" nella cartella Applicazioni.
+2. Fai doppio clic sull'app. Compare l'avviso: premi "Fine" (o "OK"),
+   NON "Sposta nel Cestino".
+3. Apri Impostazioni di Sistema > Privacy e sicurezza. Scorri in basso
+   fino a "Sicurezza": c'e' la riga "Amiga VST Bridge e' stato
+   bloccato...". Premi "Apri comunque" e conferma con la password o
+   Touch ID.
+4. Riapri l'app e, se chiede ancora, premi "Apri".
+   Da quel momento si apre normalmente.
+
+(macOS 14 e precedenti: puoi anche fare clic destro sull'app > Apri >
+Apri. Da macOS 15 serve il punto 3.)
+
+Strada alternativa dal Terminale (per chi la conosce):
+   xattr -dr com.apple.quarantine "/Applications/Amiga VST Bridge.app"
+
+Se macOS dice che l'app "e' danneggiata": e' lo stesso blocco. Usa il
+comando del Terminale qui sopra, poi riaprila.
+
+DOPO IL PRIMO AVVIO macOS chiede anche i permessi (sono normali, servono):
+- "Rete locale": Consenti - per parlare con l'Amiga.
+- "Registrazione schermo" e "Accessibilita'" (Privacy e sicurezza):
+  attivali per Amiga VST Bridge - per vedere e usare dall'Amiga le
+  finestre dei plugin. Poi chiudi e riapri il Bridge.
+
+Ricorda: serve anche AudioGridderServer (vedi l'altro file).
+
+
+ENGLISH
+-------
+Amiga VST Bridge is free and is not signed with a paid Apple certificate.
+So the first time macOS (Gatekeeper) blocks it with a message like
+"Apple could not verify Amiga VST Bridge is free of malware" or "cannot
+be opened". The app is fine: you only have to allow it ONCE.
+
+1. Move "Amiga VST Bridge.app" to the Applications folder.
+2. Double-click the app. When the warning appears press "Done" (or
+   "OK"), NOT "Move to Trash".
+3. Open System Settings > Privacy & Security. Scroll down to
+   "Security": there is a line "Amiga VST Bridge was blocked...".
+   Press "Open Anyway" and confirm with your password or Touch ID.
+4. Open the app again and, if asked, press "Open".
+   From then on it opens normally.
+
+(macOS 14 and older: right-click the app > Open > Open also works.
+From macOS 15 you need step 3.)
+
+Terminal way (if you know it):
+   xattr -dr com.apple.quarantine "/Applications/Amiga VST Bridge.app"
+
+If macOS says the app "is damaged": it is the same block. Use the
+Terminal command above, then open it again.
+
+AFTER THE FIRST START macOS also asks for permissions (normal, needed):
+- "Local Network": Allow - to talk to the Amiga.
+- "Screen Recording" and "Accessibility" (Privacy & Security): turn
+  them on for Amiga VST Bridge - to see and use the plugin windows from
+  the Amiga. Then quit and reopen the Bridge.
+
+Remember: AudioGridderServer is required too (see the other file).
+
+Amiga VST Rack by SkIzZoLFs / LfsCrew - GPL v3

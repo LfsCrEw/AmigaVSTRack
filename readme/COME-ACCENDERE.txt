@@ -28,9 +28,12 @@ COSA TI SERVE
 a) Installa e apri AudioGridderServer. La prima volta controlla tutti
    i plugin del Mac: puo' metterci parecchio, lascialo finire.
    Consiglio: dove puoi scegliere, usa i plugin VST3.
-b) Copia sul Mac il file Mac/Amiga VST Bridge.zip di questo pacchetto,
-   aprilo con un doppio clic e sposta "Amiga VST Bridge" in
-   Applicazioni.
+b) Scarica sul Mac il Bridge, che e' un archivio A PARTE:
+   AmigaVstBridge_v1.0v_Mac.zip da
+   https://github.com/LfsCrEw/AmigaVSTRack/releases
+   Aprilo e sposta "Amiga VST Bridge" in Applicazioni. La prima volta
+   macOS lo blocca (Gatekeeper): segui il file "PRIMO AVVIO" che trovi
+   nello zip.
 c) Apri Amiga VST Bridge. macOS chiedera' i permessi:
    - "Rete locale": Consenti (senza, il Bridge non parla con l'Amiga);
    - "Registrazione schermo" e "Accessibilita'" (Impostazioni di
@@ -137,8 +140,12 @@ WHAT YOU NEED
 a) Install and open AudioGridderServer. The first time it checks all
    the plugins of the Mac: it can take a while, let it finish.
    Tip: when you can choose, use the VST3 plugins.
-b) Copy Mac/Amiga VST Bridge.zip from this package to the Mac, open
-   it and move "Amiga VST Bridge" to Applications.
+b) Download the Bridge on the Mac, it is a SEPARATE archive:
+   AmigaVstBridge_v1.0v_Mac.zip from
+   https://github.com/LfsCrEw/AmigaVSTRack/releases
+   Open it and move "Amiga VST Bridge" to Applications. The first time
+   macOS blocks it (Gatekeeper): follow the "FIRST START" file in the
+   zip.
 c) Open Amiga VST Bridge. macOS asks for permissions:
    - "Local Network": Allow (without it the Bridge cannot talk to the
      Amiga);

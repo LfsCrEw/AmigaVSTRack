@@ -70,9 +70,12 @@ Mac side:
 - macOS on the same local network as the Amiga (tested on Apple Silicon).
 - AudioGridder Server (free, third party, install it separately): it hosts
   the plugins. Amiga VST Rack does not include it.
-- "Amiga VST Bridge.app" (included, folder Mac, version 1.0v or newer),
-  which connects the Amiga, the plugins and the sound. Start it with a
-  double click. Universal: Apple Silicon and Intel, macOS 12.3 or newer.
+- "Amiga VST Bridge.app" (version 1.0v or newer), which connects the
+  Amiga, the plugins and the sound. It is a SEPARATE download (not in this
+  archive): AmigaVstBridge_v1.0v_Mac.zip from
+  https://github.com/LfsCrEw/AmigaVSTRack/releases
+  Universal: Apple Silicon and Intel, macOS 12.3 or newer. Read the file
+  about Gatekeeper inside the zip before the first start.
 - Screen Recording and Accessibility permissions for the Bridge, so the
   plugin windows can be shown and used from the Amiga.
 
@@ -190,9 +193,12 @@ Sul Mac:
 - macOS sulla stessa rete locale dell'Amiga (provato su Apple Silicon).
 - AudioGridder Server (gratuito, di altri autori, da installare a parte):
   è lui che ospita i plugin. Amiga VST Rack non lo contiene.
-- "Amiga VST Bridge.app" (incluso, cartella Mac, versione 1.0v o più
-  nuova), che collega Amiga, plugin e suono. Si avvia con un doppio clic.
-  Universale: Apple Silicon e Intel, macOS 12.3 o più nuovo.
+- "Amiga VST Bridge.app" (versione 1.0v o più nuova), che collega Amiga,
+  plugin e suono. Si scarica A PARTE (non è in questo archivio):
+  AmigaVstBridge_v1.0v_Mac.zip da
+  https://github.com/LfsCrEw/AmigaVSTRack/releases
+  Universale: Apple Silicon e Intel, macOS 12.3 o più nuovo. Prima del
+  primo avvio leggi il file su Gatekeeper che è dentro lo zip.
 - I permessi "Registrazione schermo" e "Accessibilità" per il Bridge, così
   le finestre dei plugin si vedono e si usano dall'Amiga.
 
