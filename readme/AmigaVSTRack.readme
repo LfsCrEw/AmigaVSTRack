@@ -69,7 +69,8 @@ Amiga side:
 Mac side:
 - macOS on the same local network as the Amiga (tested on Apple Silicon).
 - AudioGridder Server (free, third party, install it separately): it hosts
-  the plugins. Amiga VST Rack does not include it.
+  the plugins. Amiga VST Rack does not include it. Download it from
+  https://audiogridder.com
 - "Amiga VST Bridge.app" (version 1.0v or newer), which connects the
   Amiga, the plugins and the sound. It is a SEPARATE download (not in this
   archive): AmigaVstBridge_v1.0v_Mac.zip from
@@ -192,7 +193,8 @@ Sull'Amiga:
 Sul Mac:
 - macOS sulla stessa rete locale dell'Amiga (provato su Apple Silicon).
 - AudioGridder Server (gratuito, di altri autori, da installare a parte):
-  è lui che ospita i plugin. Amiga VST Rack non lo contiene.
+  è lui che ospita i plugin. Amiga VST Rack non lo contiene. Si scarica
+  da https://audiogridder.com
 - "Amiga VST Bridge.app" (versione 1.0v o più nuova), che collega Amiga,
   plugin e suono. Si scarica A PARTE (non è in questo archivio):
   AmigaVstBridge_v1.0v_Mac.zip da

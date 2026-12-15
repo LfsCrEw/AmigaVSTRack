@@ -19,8 +19,8 @@ COSA TI SERVE
 - Un Mac (Apple Silicon o Intel, macOS 12.3 o piu' nuovo) nella stessa
   rete di casa dell'Amiga. Meglio tutti e due col cavo, non Wi-Fi.
 - AudioGridderServer sul Mac: gratuito, di altri autori, NON incluso.
-  E' lui che carica i plugin VST3/AU. Cercalo con il nome
-  "AudioGridder" e installalo prima di tutto il resto.
+  E' lui che carica i plugin VST3/AU. Si scarica da
+  https://audiogridder.com : installalo prima di tutto il resto.
 
 
 1. PREPARARE IL MAC (una volta sola)
@@ -133,8 +133,8 @@ WHAT YOU NEED
 - A Mac (Apple Silicon or Intel, macOS 12.3 or newer) on the same home
   network. Cables are better than Wi-Fi.
 - AudioGridderServer on the Mac: free, by other authors, NOT included.
-  It loads the VST3/AU plugins. Search for "AudioGridder" and install
-  it first.
+  It loads the VST3/AU plugins. Download it from
+  https://audiogridder.com and install it first.
 
 1. PREPARE THE MAC (once)
 a) Install and open AudioGridderServer. The first time it checks all

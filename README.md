@@ -12,7 +12,7 @@ and their sound comes back over the network to the Amiga (Arne channels on a Vam
 By **SkIzZoLFs / LfsCrew** — beta, version **0.21** (Amiga) / **1.0v** (Mac Bridge).
 
 > **AudioGridderServer is required.** The Bridge does not host the plugins itself: it asks
-> [AudioGridder](https://github.com/apohl79/audiogridder) Server (free, by other authors, **not included**) to load and
+> [AudioGridder](https://audiogridder.com) Server (free, by other authors, **not included**) to load and
 > run them. Install it on the Mac and start it before the Bridge. Tested with AudioGridderServer 1.2.0 on Apple Silicon.
 
 ## What it looks like
