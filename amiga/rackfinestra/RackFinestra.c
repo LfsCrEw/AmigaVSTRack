@@ -44,7 +44,7 @@
 #include <netinet/in.h>
 #include <string.h>
 
-static const char versione[] = "$VER: RackFinestra 0.9 (08.12.2026) AmigaVSTRack - SkIzZoLFs / LfsCrew";
+static const char versione[] = "$VER: RackFinestra 0.10 (19.12.2026) AmigaVSTRack - SkIzZoLFs / LfsCrew";
 
 /* 0.7 / 0.2 (08/12/2026): se il rack ha il suo schermo pubblico "AMIGAVSTRACK" la finestra va li', altrimenti sul Workbench */
 static struct Screen *schermo_rack(void)
@@ -321,7 +321,10 @@ static void disegna(const UBYTE *p, ULONG n)
         for (r = 0; r < h; r++) {
             UBYTE *d = img + ((ULONG)(y + r) * img_w + x) * 3;
             const UBYTE *s = dati + r * rb;
-            if (tipo == 2) for (k = 0; k < rb; k++) d[k] ^= s[k];
+            if (tipo == 2) {                      /* 0.10: XOR a 4 byte per volta (68020+: anche a indirizzi dispari) */
+                for (k = 0; k + 4 <= rb; k += 4) *(ULONG *)(d + k) ^= *(const ULONG *)(s + k);
+                for (; k < rb; k++) d[k] ^= s[k];
+            }
             else memcpy(d, s, rb);
         }
         if (qfin_visto) segna_sporco(x, y, w, h); else mostra_img(x, y, w, h);

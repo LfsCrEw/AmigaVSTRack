@@ -2,18 +2,32 @@
 
 # Amiga VST Rack
 
-Play the VST3 and Audio Unit plugins of your Mac from your **Amiga** — best on a **Vampire V4** (Arne channels), also through **AHI** on any 68020+ Amiga with RTG.
-The plugins live on the Mac; you load, play and tweak them from a 19" rack window on the Amiga,
+Play the plugins of your Mac (VST3, Audio Unit) or Windows PC (VST3) from your **Amiga** — best on a **Vampire V4** (Arne channels), also through **AHI** on any 68020+ Amiga with RTG.
+The plugins live on the Mac or PC; you load, play and tweak them from a 19" rack window on the Amiga,
 and their sound comes back over the network to the Amiga (Arne channels on a Vampire V4, or AHI), together with your Amiga software
 (OctaMED SoundStudio included, no MIDI cable needed).
 
-*You make music on the Amiga. The Mac just does the heavy lifting.*
+*You make music on the Amiga. The other computer just does the heavy lifting.*
 
-By **SkIzZoLFs / LfsCrew** — beta, version **0.21** (Amiga) / **1.0v** (Mac Bridge).
+By **SkIzZoLFs / LfsCrew** — beta, version **0.25** (Amiga) / **1.0z** (Mac Bridge) / **1.0yW6** (Windows Bridge, test version).
 
 > **AudioGridderServer is required.** The Bridge does not host the plugins itself: it asks
 > [AudioGridder](https://audiogridder.com) Server (free, by other authors, **not included**) to load and
-> run them. Install it on the Mac and start it before the Bridge. Tested with AudioGridderServer 1.2.0 on Apple Silicon.
+> run them. Install it on the Mac or PC and start it before the Bridge. Tested with AudioGridderServer 1.2.0 on Apple
+> Silicon and on Windows 11 ARM.
+
+## New in 0.25
+
+- **Windows Bridge** (test version): x64, ARM64 and x86. See [Windows](#windows-test-version).
+- **Tempo to the plugins**: BPM on the rack panel; arpeggiators, delays and loops follow your song.
+- **MIDI clock through camd.library**: tempo, start, stop and song position from another Amiga program. The panel shows who
+  is in control: INTERNO (the rack) or ESTERNO (the clock).
+- **Fewer dropouts** when the Amiga or the network is busy: the Bridge keeps sending while late requests are on their way.
+- **Lighter**: faster drawing, much less CPU when the rack is idle.
+
+![Amiga VST Rack 0.25](docs/screenshots/rack_0.25.jpg)
+*The rack 0.25 with Pigments, SampleTank 4 and Minimonsta2 on the Mac. CLOCK is on and the tempo (125 BPM) comes from another
+Amiga program: ESTERNO, bottom right.*
 
 ## What it looks like
 
@@ -30,7 +44,7 @@ MIXER and the VSTKeys keyboard — all on the Amiga.*
 | ![MIXER](docs/screenshots/mixer.jpg) | ![FX](docs/screenshots/EFX.jpg) |
 | *MIXER: one fader per rack slot, steps of 5 or any value.* | *FX: 4 rows, up to 3 effects each, with delay compensation.* |
 | ![REC](docs/screenshots/REC.jpg) | ![Preferences](docs/screenshots/Preference.jpg) |
-| *REC: everything the rack plays, to 24‑bit WAV/AIFF on the Mac or the Amiga.* | *Preferences: Bridge address, MIDI, OctaMED without cable, audio reserve, output.* |
+| *REC: everything the rack plays, to 24‑bit WAV/AIFF on the Mac or the Amiga.* | *Preferences 0.25: Bridge address, MIDI, OctaMED without cable, BPM and plugin tempo, audio reserve, output.* |
 
 ![AHI output](docs/screenshots/pref_AHI.jpg)
 *Output through AHI, for Amigas without Arne: any AHI mode, any frequency.*
@@ -50,24 +64,27 @@ MIXER and the VSTKeys keyboard — all on the Amiga.*
 ## How it works
 
 ```
- Amiga (Vampire V4)                                   Mac
+ Amiga (Vampire V4)                                   Mac or Windows PC
  ┌──────────────┐   commands (TCP 9003)     ┌──────────────────┐   AudioGridder    ┌───────────────────┐
  │ VSTRack      │ ────────────────────────▶ │ Amiga VST Bridge │ ◀───────────────▶ │ AudioGridderServer│
- │ RackA1 x N   │ ◀── sound, UDP 9100+ch ── │ (Swift app)      │     protocol      │  (VST3 / AU)      │
+ │ RackA1 x N   │ ◀── sound, UDP 9100+ch ── │ (Mac / Windows)  │     protocol      │  (VST3 / AU*)     │
  │ RackFinestra │ ◀── plugin window (TCP) ─ │                  │                   └───────────────────┘
  │ VSTKeys      │ ── mouse / keys ────────▶ │                  │
  └──────────────┘                           └──────────────────┘
 ```
 
-- **VSTRack** – the rack: 8 instrument slots, MIDI channel / Arne channel / volume / MUTE per slot, MIXER (8 faders),
+*AU: Mac only.*
+
+- **VSTRack** – the rack: 8 instrument slots, MIDI channel / Arne channel / volume / MUTE per slot, BPM, MIXER (8 faders),
   FX (4 rows × 3 effects with delay compensation), REC (24‑bit WAV/AIFF), projects with the full plugin state.
-- **RackA1** – one per Arne channel: asks the Mac for sound and plays it on Arne (16‑bit stereo).
+- **RackA1** – one per Arne channel: asks the Bridge for sound and plays it on Arne (16‑bit stereo).
   **RackAHI** – the same through AHI, for Amigas without Arne.
 - **RackFinestra** – the plugin's own window on the Amiga, used with the Amiga mouse, wheel and keyboard
   (LZ4 + XOR delta, whole‑frame drawing).
 - **VSTKeys** – on‑screen keyboard.
-- **Amiga VST Bridge** – macOS app (Universal 2, macOS 12.3+): talks to AudioGridderServer, mixes, compensates
+- **Amiga VST Bridge for Mac** – macOS app (Universal 2, macOS 12.3+): talks to AudioGridderServer, mixes, compensates
   latency, captures the plugin windows (ScreenCaptureKit) and keeps the V4 network under its ~600 KB/s limit.
+- **Amiga VST Bridge for Windows** – the same job in C++/Win32, same protocol: nothing changes on the Amiga.
 
 ## Repository
 
@@ -75,6 +92,7 @@ MIXER and the VSTKeys keyboard — all on the Amiga.*
 |---|---|
 | `amiga/` | Amiga sources (C for vbcc, a little vasm) and `build.sh` |
 | `mac/bridge-swift/` | The Mac Bridge (Swift Package + `crea_app.sh` that builds the .app) |
+| `windows/` | The Windows Bridge (C++17, Win32) with its tests and `compila.sh` |
 | `mac/bridge-python/` | The first Bridge, in Python (history; replaced by the Swift one) |
 | `prove/` | Measuring and test programs of the first phases (network bandwidth, drawing, LZ4, CAMD, serial MIDI) |
 | `readme/` | The Aminet‑style readme (English + Italian) |
@@ -98,7 +116,13 @@ See `amiga/compat/README.txt` for the two third‑party headers you must add.
 ./mac/bridge-swift/crea_app.sh
 ```
 
-Never rebuild the app while the Bridge is running (macOS takes the local‑network permission away from the running
+**Windows** (cross‑compile with [llvm‑mingw](https://github.com/mstorsjo/llvm-mingw); builds x86, x64 and ARM64):
+
+```bash
+./windows/compila.sh /path/llvm-mingw
+```
+
+On the Mac, never rebuild the app while the Bridge is running (macOS takes the local‑network permission away from the running
 copy and it goes deaf).
 
 ## Requirements
@@ -108,24 +132,46 @@ copy and it goes deaf).
   Amiga (less tested); camd.library for MIDI from keyboards and other programs.
 - Mac: macOS 12.3 or newer on the same wired network, AudioGridderServer, Screen Recording and Accessibility
   permissions for the Bridge.
+- Or a Windows PC on the same network: see below.
+
+## Windows (test version)
+
+- `AmigaVSTBridge_x64.exe` is the right one for almost every PC (made for Windows 7 or newer), `ARM64` is for Windows 11 on
+  ARM, `x86` for 32‑bit Windows.
+- **What was tested:** ARM64 on Windows 11 with a real Amiga and a real plugin. x64 and x86 are built from the same sources
+  but were tested **only in simulation (Wine)**, never on a real Windows PC. Reports are welcome in the
+  [Issues](../../issues).
+- AudioGridderServer for Windows is 64‑bit only and loads 64‑bit plugins only: with the x86 Bridge the plugins must run on a
+  second, 64‑bit PC.
+- Start AudioGridderServer normally, **not as administrator**, or the plugin window cannot be shown on the Amiga.
+- The files are not signed: Windows may warn about an unknown publisher.
 
 ## Licence
 
 GPL v3 — see [LICENSE](LICENSE). AudioGridder is a separate program by its own authors and is not part of this
 repository. VST is a trademark of Steinberg Media Technologies GmbH; Audio Unit and macOS are trademarks of Apple Inc.
+Windows is a trademark of Microsoft Corporation.
 
 ---
 
 ## Italiano
 
-Suona i plugin VST3 e Audio Unit del Mac dal tuo **Amiga**: al meglio con **Vampire V4** (canali Arne), ma anche con **AHI** su qualunque Amiga 68020+ con scheda grafica RTG. I plugin stanno sul Mac; dall'Amiga li carichi,
+Suona i plugin del Mac (VST3, Audio Unit) o di un PC Windows (VST3) dal tuo **Amiga**: al meglio con **Vampire V4** (canali Arne), ma anche con **AHI** su qualunque Amiga 68020+ con scheda grafica RTG. I plugin stanno sul Mac o sul PC; dall'Amiga li carichi,
 li suoni e li regoli in una finestra a forma di rack, e il suono torna in rete all'Amiga (canali Arne sulla V4, oppure AHI), insieme
 ai tuoi programmi Amiga (OctaMED SoundStudio compreso, senza cavo MIDI).
 
 **Serve AudioGridderServer** (gratuito, di altri autori, non incluso): è lui che ospita i plugin. Va installato sul
-Mac e acceso prima del Bridge.
+Mac o sul PC e acceso prima del Bridge.
 
-Le cartelle: `amiga/` sorgenti Amiga, `mac/bridge-swift/` il Bridge per Mac, `mac/bridge-python/` il primo Bridge
+**Novità della 0.25:** Bridge anche per Windows (versione di prova); tempo ai plugin, con il BPM sul pannello del rack; clock
+MIDI dagli altri programmi Amiga con camd.library, con la scritta INTERNO / ESTERNO che dice chi comanda; meno buchi quando
+l'Amiga o la rete sono occupate; rack più leggero.
+
+**Windows:** x64 va bene per quasi tutti i PC, ARM64 per Windows 11 su ARM, x86 per Windows a 32 bit. Solo ARM64 è stato
+provato con un Amiga vero; x64 e x86 **solo in simulazione (Wine)**, mai su un PC Windows vero: fateci sapere nelle
+[Issues](../../issues). AudioGridderServer va avviato normalmente, **non da amministratore**, e carica solo plugin a 64 bit.
+
+Le cartelle: `amiga/` sorgenti Amiga, `mac/bridge-swift/` il Bridge per Mac, `windows/` il Bridge per Windows, `mac/bridge-python/` il primo Bridge
 (storia), `prove/` i programmi di misura delle prime fasi, `readme/` il readme completo in inglese e italiano.
 I pacchetti pronti sono nelle *Releases*. Licenza GPL v3.
 

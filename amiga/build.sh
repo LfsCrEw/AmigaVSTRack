@@ -2,7 +2,7 @@
 # Amiga VST Rack - builds every Amiga program (vbcc + vasm, cross from macOS/Linux)
 # Needs:  NDK 3.2 (os-include + SANA+RoadshowTCP-IP/netinclude, fine with Miami)
 #         CAMD developer headers (camd.h, camd fd/proto)
-#         AHI developer headers (devices/ahi.h) for RackAHI
+#         AHI developer headers (devices/ahi.h) for VSTRack and RackAHI
 #         graphics/graphint.h from the NDK 3.2 (copy it into compat/graphics if your NDK lacks it)
 # Usage:  NDK=/path/NDK_3.2 CAMD=/path/camd-dev/camd AHI=/path/ahi/include ./build.sh
 set -e
@@ -16,7 +16,7 @@ mkdir -p obj bin
 CC="vc +aos68k -cpu=68020 -c99 -O1 -DNULL=0L"
 
 # VSTRack (the rack) + VSTKeys (on-screen keyboard)
-$CC -DFLOAT=float $NET -I$CAMD -c rack/VSTRack.c -o obj/VSTRack.o
+$CC -DFLOAT=float $NET -I$CAMD -I$AHI -c rack/VSTRack.c -o obj/VSTRack.o
 vc +aos68k -cpu=68020 -o bin/VSTRack obj/VSTRack.o -lamiga -lauto
 $CC $NET -I$CAMD -c rack/VSTKeys.c -o obj/VSTKeys.o
 vc +aos68k -cpu=68020 -o bin/VSTKeys obj/VSTKeys.o -lamiga -lauto

@@ -245,6 +245,9 @@ func dividiMIDI(_ b: ArraySlice<UInt8>) -> [[UInt8]] {
     while i < b.endIndex {
         let x = b[i]
         if x >= 0xF8 { out.append([x]); i += 1; continue }                  // tempo reale: un byte da solo
+        if x == 0xF2 && i + 2 < b.endIndex && b[i + 1] < 0x80 && b[i + 2] < 0x80 {   // 1.0x: posizione nel brano
+            out.append([x, b[i + 1], b[i + 2]]); stato = 0; i += 3; continue
+        }
         if x >= 0xF0 {                                                       // sistema / sysex: si salta
             stato = 0; i += 1
             while i < b.endIndex && b[i] < 0x80 { i += 1 }

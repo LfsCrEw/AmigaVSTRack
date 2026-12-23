@@ -1,30 +1,45 @@
-Short:        Play Mac VST3/AU plugins from your Amiga
+Short:        Play Mac/PC VST plugins from your Amiga
 Author:       SkIzZoLFs / LfsCrew
 Type:         mus/misc
-Version:      0.21 (beta)
+Version:      0.25 (beta)
 Architecture: m68k-amigaos >= 3.1 (68020+, RTG; Vampire V4 Arne or AHI)
-Requires:     68020+, RTG, TCP/IP (tested: Miami), Vampire V4 or AHI, a Mac
+Requires:     68020+, RTG, TCP/IP (Miami), Vampire V4 or AHI, a Mac or PC
 
 ENGLISH
 =======
 
 What is Amiga VST Rack?
 -----------------------
-Amiga VST Rack turns your Mac into a sound module for your Amiga
-(best on a Vampire V4, also through AHI on other Amigas).
-The synths and effects installed on the Mac (VST3 and Audio Unit plugins)
-are loaded, played and controlled from the Amiga, in a classic 19" rack
-window. The sound comes back to the Amiga over the network and plays on the
-Arne channels of the Vampire, together with your Amiga software.
+Amiga VST Rack turns your Mac or Windows PC into a sound module for your
+Amiga (best on a Vampire V4, also through AHI on other Amigas).
+The synths and effects installed on the computer (VST3 plugins, and Audio
+Units on the Mac) are loaded, played and controlled from the Amiga, in a
+classic 19" rack window. The sound comes back to the Amiga over the
+network and plays on the Arne channels of the Vampire, together with your
+Amiga software.
 
-You make music on the Amiga. The Mac just does the heavy lifting.
+You make music on the Amiga. The other computer just does the heavy lifting.
+
+New since 0.21
+--------------
+- WINDOWS: there is now a Bridge for Windows too (test version, see below).
+- TEMPO TO THE PLUGINS: arpeggiators, delays and loops follow your song.
+  The BPM is on the rack panel: click the number, type and press Return, or
+  use "-" and "+".
+- MIDI CLOCK from other programs through camd.library: with CLOCK on, the
+  plugins follow its tempo, start, stop and song position. INTERNO (amber)
+  or ESTERNO (green) tells who is in control of the tempo.
+- Lighter: faster drawing, and much less CPU used when the rack is idle.
+- Fewer holes in the sound when the Amiga or the network is busy (needs the
+  new Bridge and the RackA1 0.8 in this archive).
 
 What you can do
 ---------------
 - Load up to 8 instrument plugins in the rack, choosing them from
-  a searchable list of everything installed on the Mac.
+  a searchable list of everything installed on the computer.
 - Open the plugin's own window ON THE AMIGA and use it with the Amiga mouse
-  (mouse wheel included): knobs, preset lists, pages... as on the Mac.
+  (mouse wheel included): knobs, preset lists, pages... as on the
+  Mac or PC.
 - Give every slot its own MIDI channel (1-16 or all), its own Arne channel
   (4-15), volume (steps of 5) and MUTE.
 - Play the plugins:
@@ -44,11 +59,11 @@ What you can do
   with its own volume, MUTE and FX ON/OFF (bypass). Click the INPUT or
   OUTPUT value to pick it from a list.
   Rows start with FX OFF: effects work only when you switch them on, and
-  a muted row stops its effects too, so the Mac does less work.
+  a muted row stops its effects too, so the computer does less work.
 - Delay compensation: when one part goes through a slow effect, the rest
   of the plugins wait for it, so everything stays together.
 - REC: record everything that comes out of the rack, as 24-bit WAV or
-  AIFF, to a folder on the Mac or on the Amiga.
+  AIFF, to a folder on the Mac or PC, or on the Amiga.
 - Save and open complete projects: plugins, settings and the full state of
   every plugin (sounds, presets, tweaks), plus a text file for your notes.
 - Own public screen "AMIGAVSTRACK" or the Workbench, as you like.
@@ -66,19 +81,28 @@ Amiga side:
 - camd.library only if you want MIDI from a keyboard or other programs.
 - OctaMED SoundStudio for the OctaMED integration.
 
-Mac side:
+Mac side (or a Windows PC, see below):
 - macOS on the same local network as the Amiga (tested on Apple Silicon).
 - AudioGridder Server (free, third party, install it separately): it hosts
   the plugins. Amiga VST Rack does not include it. Download it from
   https://audiogridder.com
-- "Amiga VST Bridge.app" (version 1.0v or newer), which connects the
+- "Amiga VST Bridge.app" (version 1.0z), which connects the
   Amiga, the plugins and the sound. It is a SEPARATE download (not in this
-  archive): AmigaVstBridge_v1.0v_Mac.zip from
+  archive): AmigaVstBridge_v1.0z_Mac.zip from
   https://github.com/LfsCrEw/AmigaVSTRack/releases
   Universal: Apple Silicon and Intel, macOS 12.3 or newer. Read the file
   about Gatekeeper inside the zip before the first start.
 - Screen Recording and Accessibility permissions for the Bridge, so the
   plugin windows can be shown and used from the Amiga.
+
+Windows side, instead of the Mac (TEST VERSION):
+- AudioGridder Server for Windows (64-bit PC), started normally and NOT as
+  administrator. 64-bit plugins only.
+- The Bridge for Windows (1.0yW6), a separate download from the same page:
+  AmigaVstBridge_v1.0yW6_Windows.zip
+  It contains x64 (almost every PC), ARM64 and x86. Only ARM64 was tested
+  with a real Amiga; x64 and x86 only in simulation: reports are welcome.
+- Use one Bridge at a time, Mac or Windows, for the same Amiga.
 
 Arne channels or AHI?
 ---------------------
@@ -109,8 +133,8 @@ Good to know
 - The plugin window shares the same network: the Bridge (1.0u or newer)
   gives it only what the audio leaves free, so plugins with animated
   graphics update more slowly when many channels are playing.
-- Heavy work on the Mac while playing (downloads, many browser tabs) can
-  cause short holes; with a short reserve, keep the Mac quiet.
+- Heavy work on the Mac or PC while playing (downloads, many browser tabs)
+  can cause short holes; with a short reserve, keep it quiet.
 - The audio reserve adds a small fixed delay: choose the shortest one that
   sounds clean on your system, or AUTOMATICA.
 - Effects with a big delay (some mastering plugins: 70-120 ms) delay the
@@ -123,8 +147,8 @@ Credits
 -------
 Amiga VST Rack by SkIzZoLFs / LfsCrew.
 VST is a trademark of Steinberg Media Technologies GmbH. Audio Unit and
-macOS are trademarks of Apple Inc. AudioGridder is a separate product by
-its own authors.
+macOS are trademarks of Apple Inc. Windows is a trademark of Microsoft.
+AudioGridder is a separate product by its own authors.
 
 
 ITALIANO
@@ -132,21 +156,36 @@ ITALIANO
 
 Cos'è Amiga VST Rack?
 ---------------------
-Amiga VST Rack trasforma il Mac in un modulo sonoro per il tuo Amiga
-(al meglio su Vampire V4, anche con AHI sugli altri Amiga).
-I synth e gli effetti installati sul Mac (plugin VST3 e Audio Unit) si
-caricano, si suonano e si comandano dall'Amiga, in una finestra a forma di
-rack da studio. Il suono torna all'Amiga in rete e suona sui canali Arne
-della Vampire, insieme ai tuoi programmi Amiga.
+Amiga VST Rack trasforma il Mac o un PC Windows in un modulo sonoro per il
+tuo Amiga (al meglio su Vampire V4, anche con AHI sugli altri Amiga).
+I synth e gli effetti installati sul computer (plugin VST3, e Audio Unit
+sul Mac) si caricano, si suonano e si comandano dall'Amiga, in una finestra
+a forma di rack da studio. Il suono torna all'Amiga in rete e suona sui
+canali Arne della Vampire, insieme ai tuoi programmi Amiga.
 
-La musica la fai sull'Amiga. Il Mac fa solo la fatica.
+La musica la fai sull'Amiga. L'altro computer fa solo la fatica.
+
+Novità dalla 0.21
+-----------------
+- WINDOWS: adesso c'è un Bridge anche per Windows (versione di prova, vedi
+  sotto).
+- TEMPO AI PLUGIN: arpeggiatori, delay e loop seguono il tuo brano. Il BPM è
+  sul pannello del rack: clic sul numero, scrivi e premi Invio, oppure usa
+  "-" e "+".
+- CLOCK MIDI dagli altri programmi con camd.library: con CLOCK acceso i
+  plugin ne seguono tempo, partenza, stop e posizione nel brano. INTERNO
+  (ambra) o ESTERNO (verde) dice chi comanda il tempo.
+- Più leggero: disegno più veloce e molta meno CPU a rack fermo.
+- Meno buchi nel suono quando l'Amiga o la rete sono occupate (servono il
+  Bridge nuovo e il RackA1 0.8 di questo archivio).
 
 Cosa puoi fare
 --------------
 - Caricare fino a 8 plugin strumento nel rack, scegliendoli da un
-  elenco con ricerca di tutto ciò che è installato sul Mac.
+  elenco con ricerca di tutto ciò che è installato sul computer.
 - Aprire la finestra del plugin SULL'AMIGA e usarla con il mouse dell'Amiga
-  (rotellina compresa): manopole, liste dei preset, pagine... come sul Mac.
+  (rotellina compresa): manopole, liste dei preset, pagine... come sul Mac
+  o sul PC.
 - Dare a ogni posto il suo canale MIDI (1-16 o tutti), il suo canale Arne
   (4-15), volume (a passi di 5) e MUTE.
 - Suonare i plugin:
@@ -167,11 +206,12 @@ Cosa puoi fare
   con volume, MUTE e FX ON/OFF (bypass). Clic sul valore di INGRESSO o
   USCITA per sceglierlo da una lista.
   Le righe partono FX OFF: gli effetti lavorano solo quando li accendi, e
-  una riga in MUTE ferma anche i suoi effetti, così il Mac fatica meno.
+  una riga in MUTE ferma anche i suoi effetti, così il computer fatica
+  meno.
 - Compensazione del ritardo: se una parte passa da un effetto lento, le
   altre la aspettano, così tutto resta insieme.
 - REC: registrare tutto quello che esce dal rack, in WAV o AIFF a 24 bit,
-  in una cartella del Mac o dell'Amiga.
+  in una cartella del Mac o del PC, oppure dell'Amiga.
 - Salvare e aprire progetti completi: plugin, impostazioni e lo stato intero
   di ogni plugin (suoni, preset, ritocchi), più un file di testo per gli
   appunti.
@@ -190,19 +230,28 @@ Sull'Amiga:
 - camd.library solo se vuoi il MIDI da una tastiera o da altri programmi.
 - OctaMED SoundStudio per l'uso con OctaMED.
 
-Sul Mac:
+Sul Mac (oppure su un PC Windows, vedi sotto):
 - macOS sulla stessa rete locale dell'Amiga (provato su Apple Silicon).
 - AudioGridder Server (gratuito, di altri autori, da installare a parte):
   è lui che ospita i plugin. Amiga VST Rack non lo contiene. Si scarica
   da https://audiogridder.com
-- "Amiga VST Bridge.app" (versione 1.0v o più nuova), che collega Amiga,
+- "Amiga VST Bridge.app" (versione 1.0z), che collega Amiga,
   plugin e suono. Si scarica A PARTE (non è in questo archivio):
-  AmigaVstBridge_v1.0v_Mac.zip da
+  AmigaVstBridge_v1.0z_Mac.zip da
   https://github.com/LfsCrEw/AmigaVSTRack/releases
   Universale: Apple Silicon e Intel, macOS 12.3 o più nuovo. Prima del
   primo avvio leggi il file su Gatekeeper che è dentro lo zip.
 - I permessi "Registrazione schermo" e "Accessibilità" per il Bridge, così
   le finestre dei plugin si vedono e si usano dall'Amiga.
+
+Su Windows, al posto del Mac (VERSIONE DI PROVA):
+- AudioGridder Server per Windows (PC a 64 bit), avviato normalmente e NON
+  da amministratore. Solo plugin a 64 bit.
+- Il Bridge per Windows (1.0yW6), da scaricare a parte dalla stessa pagina:
+  AmigaVstBridge_v1.0yW6_Windows.zip
+  Dentro ci sono x64 (quasi tutti i PC), ARM64 e x86. Solo ARM64 è stato
+  provato con un Amiga vero; x64 e x86 solo in simulazione: fateci sapere.
+- Un solo Bridge alla volta, Mac o Windows, per lo stesso Amiga.
 
 Canali Arne o AHI?
 ------------------
@@ -234,8 +283,9 @@ Da sapere
 - La finestra del plugin usa la stessa rete: il Bridge (dalla 1.0u) le
   lascia solo quello che l'audio non usa, quindi i plugin con grafica
   animata si aggiornano più lenti quando suonano tanti canali.
-- Lavori pesanti sul Mac mentre suoni (download, tante schede del browser)
-  possono dare piccoli buchi; con la riserva corta tieni il Mac tranquillo.
+- Lavori pesanti sul Mac o sul PC mentre suoni (download, tante schede del
+  browser) possono dare piccoli buchi; con la riserva corta tienilo
+  tranquillo.
 - La riserva audio aggiunge un piccolo ritardo fisso: scegli la più corta
   che sul tuo sistema suona pulita, oppure AUTOMATICA.
 - Gli effetti con molto ritardo (alcuni plugin di mastering: 70-120 ms)
@@ -248,5 +298,5 @@ Crediti
 -------
 Amiga VST Rack di SkIzZoLFs / LfsCrew.
 VST è un marchio di Steinberg Media Technologies GmbH. Audio Unit e macOS
-sono marchi di Apple Inc. AudioGridder è un prodotto separato dei suoi
-autori.
+sono marchi di Apple Inc. Windows è un marchio di Microsoft. AudioGridder è
+un prodotto separato dei suoi autori.

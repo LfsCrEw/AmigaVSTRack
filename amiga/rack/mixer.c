@@ -214,7 +214,7 @@ static void disegna_mixer(void)
     int i;
     if (!mwin || !mbuf) return;
     su_mixer();
-    if (!strato_libero()) return;                    /* schermo bloccato: si riprova al prossimo giro */
+    if (!strato_prova())  return;                    /* schermo bloccato: si riprova al prossimo giro */
     n_mzone = 0;
     rett(0, 0, MW, MH, 0x1B1C1F);
     for (i = 0; i < 2; i++) {
@@ -226,6 +226,7 @@ static void disegna_mixer(void)
     sfumato(BORDO, 0, MW - 2 * BORDO, M_TESTA - 4, 0x34373C, 0x222327);
     rilievo(BORDO, 0, MW - 2 * BORDO, M_TESTA - 4, 0x575B62, 0x111214);
     for (i = 0; i < RIGHE_MIX; i++) mriga_buf(i);
+    if (!strato_libero()) return;                    /* 0.23: il blocco solo per copia e testo */
     __WritePixelArray(CyberGfxBase, mbuf, 0, 0, MW * 3, mwin->RPort, mwin->BorderLeft, mwin->BorderTop, MW, MH, RECTFMT_RGB);
     SetDrMd(mwin->RPort, JAM1);
     scrivi(BORDO + 12, (M_TESTA - 4 - mwin->RPort->TxHeight) / 2, P_AMBRA, "FX", 0);

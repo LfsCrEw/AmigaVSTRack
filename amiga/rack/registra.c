@@ -190,14 +190,14 @@ static void scegli_cartella_amiga(void)
     if (AslRequestTags(fr,
             ASLFR_Window, (ULONG)rwin,
             ASLFR_TitleText, (ULONG)"Cartella per le registrazioni (condivisa col Mac)",
-            ASLFR_InitialDrawer, (ULONG)(reg_amiga[0] ? reg_amiga : "Dati:"),
+            ASLFR_InitialDrawer, (ULONG)(reg_amiga[0] ? reg_amiga : "SYS:"),
             ASLFR_DrawersOnly, TRUE,
             TAG_DONE)) {
         int l;
         strncpy(reg_amiga, fr->fr_Drawer, sizeof(reg_amiga) - 2); reg_amiga[sizeof(reg_amiga) - 2] = 0;
         l = strlen(reg_amiga);
         if (l && reg_amiga[l - 1] != ':' && reg_amiga[l - 1] != '/') strcat(reg_amiga, "/");
-        if (!strchr(reg_amiga, ':')) { avvisa("Scegli una cartella con il nome del volume (es. Dati:)"); reg_amiga[0] = 0; }
+        if (!strchr(reg_amiga, ':')) { avvisa("Scegli una cartella con il nome del volume (es. Work:)"); reg_amiga[0] = 0; }
         salva_prefs_zitto();
     }
     FreeAslRequest(fr);

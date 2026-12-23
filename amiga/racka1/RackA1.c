@@ -1,4 +1,4 @@
-/* RackA1 - AmigaVSTRack Fase A1 (06/12/2026) - SkIzZoLFs / LfsCrew
+/* RackA1 - AmigaVSTRack Fase A1 (06/12/2026, 0.8 del 19/12/2026) - SkIzZoLFs / LfsCrew
  *
  * Riceve audio dal Mac in UDP e lo suona su un canale Arne (16 bit stereo, DMA, interrupt).
  * La Vampire fa da orologio: dopo ogni blocco suonato manda al Mac un pacchetto FILL
@@ -8,6 +8,7 @@
  *   Mac -> Amiga  "ARNE" | seq u16 | frame u16 | PCM 16 bit stereo (frame*4 byte)
  *   Amiga -> Mac  "FILL" | ultimo seq u16 | in coda u16 | buchi u32 | suonati u32      (16 byte)
  *                 0.7: + persi u32 | pieni u32 | recuperati u32 (28 byte; chi legge solo i primi 16 non se ne accorge)
+ *                 0.8: + sveglia u32 | ricezione u32 | invio u32 (40 byte): fermi piu' lunghi di questo task, in us
  *   Amiga -> Mac  "RIMA" | primo seq u16 | quanti u16                                   (8 byte, 0.7)
  *
  * Arne (Scoperte-Amiga/audio-arne.md, codice di The Arniex):
@@ -24,6 +25,9 @@
  *      ogni 5 s = 5 ms di suono che mancano, un "tic"): quando arriva un numero piu' avanti del previsto, al posto
  *      dei mancanti si mettono in coda dei POSTI VUOTI (silenzio) e si chiede "RIMA" al Mac. Il pezzo rimandato
  *      arriva dopo 1-2 ms e va nel suo posto, se Arne non l'ha ancora preso (la riserva da' 40 ms e piu').
+ * 0.8 (19/12/2026): misura dove resta fermo. Quando l'Amiga manda dati al Mac i FILL arrivano tardi (fino a 200 ms): e' la
+ *      fila della rete o siamo fermi noi? "sveglia" = da quando Arne ha finito un blocco a quando il task riparte,
+ *      "ricezione" = svuotare la porta, "invio" = il sendto del FILL. Il massimo degli ultimi 2-4 secondi.
  * 0.6: PRI fino a 21 (VSTRack lo lancia con PRI=21): trascinando le finestre input.device (pri 20) non lo blocca piu'.
  *
  * Uso: RackA1 [PORTA=n] [CANALE=n] [FRAME=n] [CODA=n] [PARTI=n] [VOL=n] [PER=n] [PRI=n]
@@ -47,7 +51,7 @@
 #include <stdio.h>
 #include "tempo.h"
 
-static const char versione[] = "$VER: RackA1 0.7 (08.12.2026) AmigaVSTRack Fase A1 - SkIzZoLFs / LfsCrew";
+static const char versione[] = "$VER: RackA1 0.8 (19.12.2026) AmigaVSTRack Fase A1 - SkIzZoLFs / LfsCrew";
 
 /* ---------------- hardware ---------------- */
 #define REG16(a)   (*(volatile UWORD *)(a))
@@ -104,6 +108,7 @@ static struct {
     /* misura della frequenza vera */
     volatile unsigned long long t_primo, t_ultimo;
     volatile ULONG ev_misurati;
+    volatile unsigned long long t_chiama;   /* 0.8: ora del primo evento non ancora servito dal task (0 = nessuno) */
     /* interrupt */
     ULONG   ev_visti;
     volatile ULONG *p_eventi; /* dentro il blocco copiato del gestore */
@@ -232,6 +237,7 @@ static void evento(void)
     if (M.ev_misurati == 0) M.t_primo = t;
     M.t_ultimo = t;
     M.ev_misurati++;
+    if (!M.t_chiama) M.t_chiama = t;
     programma_dopo();
     Signal(M.task, M.sigmask);
 }
@@ -314,9 +320,22 @@ static UWORD be16(const UBYTE *p) { return (UWORD)((p[0] << 8) | p[1]); }
 static void  put16(UBYTE *p, UWORD v) { p[0] = (UBYTE)(v >> 8); p[1] = (UBYTE)v; }
 static void  put32(UBYTE *p, ULONG v) { p[0] = (UBYTE)(v >> 24); p[1] = (UBYTE)(v >> 16); p[2] = (UBYTE)(v >> 8); p[3] = (UBYTE)v; }
 
+/* 0.8: i fermi piu' lunghi (tic dell'E-clock), [0] = adesso, [1] = la finestra di 2 s prima */
+static ULONG fermo[2][3];
+static void segna(int quale, unsigned long long da, unsigned long long a)
+{
+    ULONG d = a > da ? (ULONG)(a - da) : 0;
+    if (d > fermo[0][quale]) fermo[0][quale] = d;
+}
+static ULONG fermo_us(int quale)
+{
+    ULONG d = fermo[0][quale] > fermo[1][quale] ? fermo[0][quale] : fermo[1][quale];
+    return (ULONG)((unsigned long long)d * 1000000ULL / tempo_hz());
+}
+
 static void manda_fill(LONG s, struct sockaddr_in *mac, UWORD ultimo_seq, ULONG persi, ULONG pieni, ULONG recuperati)
 {
-    UBYTE p[28];
+    UBYTE p[40];
     ULONG coda = M.wr - M.rd;
     p[0] = 'F'; p[1] = 'I'; p[2] = 'L'; p[3] = 'L';
     put16(p + 4, ultimo_seq);
@@ -326,7 +345,8 @@ static void manda_fill(LONG s, struct sockaddr_in *mac, UWORD ultimo_seq, ULONG 
     put32(p + 16, persi);
     put32(p + 20, pieni);
     put32(p + 24, recuperati);
-    sendto(s, p, 28, 0, (struct sockaddr *)mac, sizeof(*mac));
+    { int k; for (k = 0; k < 3; k++) put32(p + 28 + 4 * k, fermo_us(k)); }
+    sendto(s, p, 40, 0, (struct sockaddr *)mac, sizeof(*mac));
 }
 
 static void chiedi_rima(LONG s, struct sockaddr_in *mac, UWORD primo, UWORD quanti)
@@ -378,7 +398,7 @@ int main(void)
     UWORD ultimo_seq = 0; int seq_noto = 0;
     ULONG vecchi_di_fila = 0, ripartenze = 0;
     ULONG pacchetti = 0, persi = 0, vecchi = 0, scartati = 0, pieni = 0, recuperati = 0;
-    unsigned long long t_stampa;
+    unsigned long long t_stampa, t_giro, t_fermo;
 
     rd = ReadArgs("PORTA/N,CANALE/N,FRAME/N,CODA/N,PARTI/N,VOL/N,PER/N,PRI/N", arg, NULL);
     if (!rd) { PrintFault(IoErr(), "RackA1"); return 10; }
@@ -438,7 +458,7 @@ int main(void)
            (LONG)((unsigned long long)frame * 1000000ULL * per / CLOCK_PAL), (LONG)coda, (LONG)parti);
     PutStr("Aspetto il Mac... (Ctrl+C per uscire)\n");
     rc = 0;
-    t_stampa = tempo_ora();
+    t_stampa = t_fermo = tempo_ora();
 
     for (;;) {
         fd_set rf;
@@ -450,6 +470,17 @@ int main(void)
         n = WaitSelect(s + 1, &rf, NULL, NULL, (void *)&tv, &sigs);  /* timeval o TimeVal: stessi 2 long */
         if (sigs & SIGBREAKF_CTRL_C) break;
         if (n < 0) { PutStr("WaitSelect: errore\n"); break; }
+        {
+            unsigned long long chiama;
+            Disable(); chiama = M.t_chiama; M.t_chiama = 0; Enable();
+            t_giro = tempo_ora();
+            if (chiama) segna(0, chiama, t_giro);
+            if (t_giro - t_fermo >= (unsigned long long)tempo_hz() * 2) {     /* finestra nuova */
+                int k;
+                t_fermo = t_giro;
+                for (k = 0; k < 3; k++) { fermo[1][k] = fermo[0][k]; fermo[0][k] = 0; }
+            }
+        }
 
         /* tutti i pacchetti arrivati */
         for (;;) {
@@ -518,7 +549,11 @@ int main(void)
             PutStr("Suono partito.\n");
         }
 
-        if (mac_noto) manda_fill(s, &mac, ultimo_seq, persi, pieni, recuperati);
+        {
+            unsigned long long t1 = tempo_ora();
+            segna(1, t_giro, t1);
+            if (mac_noto) { manda_fill(s, &mac, ultimo_seq, persi, pieni, recuperati); segna(2, t1, tempo_ora()); }
+        }
 
         /* riga di stato ogni 5 secondi */
         {

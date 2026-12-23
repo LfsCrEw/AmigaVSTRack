@@ -103,7 +103,7 @@ static void disegna_fader(void)
     int i;
     if (!fwin || !fbuf) return;
     su_fader();
-    if (!strato_libero()) return;                    /* schermo bloccato: si riprova al prossimo giro */
+    if (!strato_prova())  return;                    /* schermo bloccato: si riprova al prossimo giro */
     n_fzone = 0;
     rett(0, 0, FW, FH, 0x1B1C1F);
     for (i = 0; i < 2; i++) {
@@ -115,6 +115,7 @@ static void disegna_fader(void)
     sfumato(BORDO, 0, FW - 2 * BORDO, F_TESTA - 4, 0x34373C, 0x222327);
     rilievo(BORDO, 0, FW - 2 * BORDO, F_TESTA - 4, 0x575B62, 0x111214);
     for (i = 0; i < F_STRISCE; i++) fstriscia_buf(i);
+    if (!strato_libero()) return;                    /* 0.23: il blocco solo per copia e testo */
     __WritePixelArray(CyberGfxBase, fbuf, 0, 0, FW * 3, fwin->RPort, fwin->BorderLeft, fwin->BorderTop, FW, FH, RECTFMT_RGB);
     SetDrMd(fwin->RPort, JAM1);
     scrivi(BORDO + 12, (F_TESTA - 4 - fwin->RPort->TxHeight) / 2, P_AMBRA, "MIXER", 0);

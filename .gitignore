@@ -7,3 +7,5 @@ mac/bridge-swift/.build/
 mac/bridge-swift/*.app
 __pycache__/
 *.o
+windows/binari/
+windows/Sorgenti/*.o

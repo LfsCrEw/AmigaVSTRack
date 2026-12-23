@@ -65,6 +65,8 @@ final class Canale {
     var ultimoFill = 0.0
     var fillVero = 0.0                              // ultimo FILL arrivato davvero dal RackA1
     var buchiBase: Int?
+    var ultimoSeq = 0                               // ultimo numero ricevuto da RackA1 (dal FILL)
+    var prev = Previsione(passo: Double(BLOCCO) / FREQ)     // 1.0y: quanto ha suonato Arne se il FILL tarda
     // 09/12/2026: PARCHEGGIATO = canale appena lasciato, tenuto in vita (il RackA1 sull'Amiga resta acceso) ma SENZA
     // suono: mandargli silenzio costava ~188 KB/s; con 3 canali la V4 passava i ~600 KB/s e Miami fermava tutto
     // (00:39:53, tutto zitto girando gli ingressi del FX). Torna a suonare appena serve di nuovo.
@@ -90,7 +92,9 @@ final class Canale {
 /// DI CHI E' IL BUCO (08/12/2026, l'utente: il ritardo e' FONDAMENTALE, la riserva deve stare corta). Ogni 5 s il log
 /// riceve, per canale: la pausa piu' lunga fra due FILL (l'Amiga ne manda uno a ogni blocco suonato, ~5 ms), quante
 /// pause oltre 25 ms, la coda piu' bassa vista, i pacchetti persi in rete e buttati a coda piena (RackA1 0.7).
-struct Diagnosi { var pausaMax = 0.0, pauseLunghe = 0, codaMin = Int.max, persi: Int?, pieni: Int?, recuperati: Int?, rimandati = 0 }
+struct Diagnosi { var pausaMax = 0.0, pauseLunghe = 0, codaMin = Int.max, persi: Int?, pieni: Int?, recuperati: Int?, rimandati = 0
+    var previsti = 0                                // 1.0y: blocchi mandati senza aspettare il FILL in ritardo
+    var a1: [Int]? }                                // RackA1 0.8: suoi fermi piu' lunghi, in us (sveglia, ricezione, invio)
 
 /// Fotografia per la finestrella e il log (presa senza fermare l'audio).
 /// Linea di ritardo stereo intrecciata (compensazione del ritardo degli effetti). Scrive sempre: cambiando il ritardo
@@ -136,7 +140,7 @@ final class Motore: @unchecked Sendable {
     func leggiDiagnosi() -> ([Int: Diagnosi], Double) {
         lockStato.lock(); defer { lockStato.unlock() }
         let r = (diag, lavoroMax)
-        for k in diag.keys { diag[k]!.pausaMax = 0; diag[k]!.pauseLunghe = 0; diag[k]!.codaMin = Int.max }
+        for k in diag.keys { diag[k]!.pausaMax = 0; diag[k]!.pauseLunghe = 0; diag[k]!.codaMin = Int.max; diag[k]!.previsti = 0; diag[k]!.a1 = nil }
         lavoroMax = 0
         return r
     }
@@ -180,8 +184,9 @@ final class Motore: @unchecked Sendable {
             sincronizza()
             ordine = Array(canali.values)
             pf = ordine.map { pollfd(fd: $0.u.fd, events: Int16(POLLIN), revents: 0) }
-            let r = pf.isEmpty ? (usleep(100_000), Int32(0)).1 : poll(&pf, nfds_t(pf.count), 200)
+            let r = pf.isEmpty ? (usleep(100_000), Int32(0)).1 : poll(&pf, nfds_t(pf.count), tagliato ? 0 : ordine.contains { $0.buchiBase != nil && !$0.parcheggiato } ? 5 : 200)   // suono lasciato a meta': subito
             let ora = adesso()
+            tGiro = ora; tagliato = false
             if r > 0 {
                 for (k, c) in ordine.enumerated() where pf[k].revents & Int16(POLLIN) != 0 {
                     while let (n, _) = buf.withUnsafeMutableBytes({ c.u.ricevi($0, attesa: 0) }) {
@@ -194,6 +199,7 @@ final class Motore: @unchecked Sendable {
                 let ms = (adesso() - ora) * 1000
                 if !ordine.isEmpty { lockStato.lock(); if ms > lavoroMax { lavoroMax = ms }; lockStato.unlock() }
             }
+            for c in ordine { prevedi(c, adesso()) }
             for c in ordine where ora - c.ultimoFill > 1.0 && !c.parcheggiato {       // RackA1 zitto (non ancora acceso?): si riparte piano
                 manda(c, sv.obiettivo, zitto: true); c.ultimoFill = ora
             }
@@ -217,8 +223,11 @@ final class Motore: @unchecked Sendable {
         if coda < d.codaMin { d.codaMin = coda }
         if n >= 24 { d.persi = u32be(p, 16); d.pieni = u32be(p, 20) }      // RackA1 0.7
         if n >= 28 { d.recuperati = u32be(p, 24) }
+        if n >= 40 { let v = [u32be(p, 28), u32be(p, 32), u32be(p, 36)]; d.a1 = d.a1.map { zip($0, v).map { max($0, $1) } } ?? v }
         diag[c.numero] = d
         lockStato.unlock()
+        c.prev.fill(suonati: u32be(p, 12), buchi: buchiTot, ora)
+        c.ultimoSeq = ultimo
         if c.parcheggiato { c.stCoda = coda; c.ultimoFill = ora; c.fillVero = ora; return }   // niente suono, niente conti
         if let b = c.buchiBase, buchiTot < b { c.buchiBase = nil }         // RackA1 ripartito: si ricomincia a contare
         if c.buchiBase == nil && coda >= sv.obiettivo - 2 { c.buchiBase = buchiTot }
@@ -234,6 +243,19 @@ final class Motore: @unchecked Sendable {
         if serve > 0 { manda(c, serve, zitto: false) }
     }
 
+    /// 1.0y: il FILL non arriva da piu' di 12 ms (di norma ogni 5,3): si continua al passo di Arne, al massimo per 0,4 s.
+    /// Solo canali Arne (AHI prende il suono a pezzi suoi) gia' in corsa.
+    private func prevedi(_ c: Canale, _ ora: Double) {
+        let ritardo = ora - c.fillVero
+        guard c.numero != 0, !c.parcheggiato, c.buchiBase != nil, ritardo > 0.012, ritardo < 0.4 else { return }
+        let inVolo = (c.seq - c.ultimoSeq) & 0xFFFF
+        guard inVolo < 1000 else { return }
+        let serve = sv.obiettivo - max(0, c.stCoda + inVolo - c.prev.finiti(ora))
+        guard serve > 0 else { return }
+        let fatti = manda(c, serve, zitto: false)
+        lockStato.lock(); diag[c.numero, default: Diagnosi()].previsti += fatti; lockStato.unlock()
+    }
+
     /// RackA1 0.7 chiede di nuovo i pacchetti persi: si rimandano subito, se sono ancora fra gli ultimi 64.
     private func rimanda(_ c: Canale, _ primo: Int, _ quanti: Int) {
         var fatti = 0
@@ -246,10 +268,19 @@ final class Motore: @unchecked Sendable {
         lockStato.lock(); diag[c.numero, default: Diagnosi()].rimandati += fatti; lockStato.unlock()
     }
 
-    private func manda(_ c: Canale, _ n: Int, zitto: Bool) {
-        for _ in 0..<n {
+    // 1.0z: un giro del filo non fa piu' di ~4 ms di suono nuovo, poi torna a leggere la rete. Con un plugin pesante
+    // (3-6 ms a blocco, visto col Bridge Windows su ARM il 23/12/2026) 20 blocchi di fila erano 70-80 ms senza leggere
+    // i FILL: pause finte, previsione che esagera, coda dell'Amiga piena. Con i plugin leggeri non cambia niente.
+    private static let giroMax = 0.004
+    private var tGiro = 0.0, tagliato = false
+
+    /// blocchi davvero mandati (meno di n se il giro e' gia' durato abbastanza: il resto lo chiede il prossimo FILL)
+    @discardableResult
+    private func manda(_ c: Canale, _ n: Int, zitto: Bool) -> Int {
+        for giro in 0..<max(0, n) {
             var x: [Float]? = nil
             if !zitto {
+                if c.coda.isEmpty && giro > 0 && adesso() - tGiro > Motore.giroMax { tagliato = true; return giro }
                 if c.coda.isEmpty { rendi() }
                 if !c.coda.isEmpty { x = c.coda.removeFirst() }
             }
@@ -278,6 +309,7 @@ final class Motore: @unchecked Sendable {
             c.pacchetto.withUnsafeBytes { c.u.manda($0, a: c.dest) }
             c.stBlocchi += 1
         }
+        return max(0, n)
     }
 
     /// Limitatore per canale: sotto -1 dB non tocca niente. Sopra, il guadagno scende (in 64 campioni, senza scatto)
@@ -352,15 +384,16 @@ final class Motore: @unchecked Sendable {
     }
 
     /// lavori: (slot, plugin, note, ingresso stereo intrecciato o nil) -> slot.n: uscita stereo intrecciata
+    private var posBlocco: [UInt8] = []              // 1.0w: la PositionInfo di questo blocco, uguale per tutti i plugin
     private func giro(_ lavori: [(Slot, AudioGridder, [(Int, [UInt8])], [Float]?)]) -> [Int: [Float]] {
         var mandati: [(Slot, AudioGridder)] = []
         for (s, ag, midi, x) in lavori {
             do {
                 if let x = x {
                     for i in 0..<BLOCCO { planare[i] = x[2 * i]; planare[BLOCCO + i] = x[2 * i + 1] }
-                    try planare.withUnsafeBufferPointer { try ag.mandaRichiesta(midi: midi, ingresso: $0) }
+                    try planare.withUnsafeBufferPointer { try ag.mandaRichiesta(midi: midi, ingresso: $0, posizione: posBlocco) }
                 } else {
-                    try ag.mandaRichiesta(midi: midi, ingresso: nil)
+                    try ag.mandaRichiesta(midi: midi, ingresso: nil, posizione: posBlocco)
                 }
                 mandati.append((s, ag))
             } catch { sv.erroreSlot(s, ag, "AudioGridder: \(error)") }
@@ -407,6 +440,8 @@ final class Motore: @unchecked Sendable {
         let f = sv.fotoPerMotore()
         // 1) strumenti: suono secco per canale Arne (le note al loro campione: ritardo fisso)
         let (inizio, ant) = orologio(f.freq)
+        // 1.0w: tempo/posizione all'istante in cui suona questo blocco, nella stessa ora delle note (arrivo + anticipo)
+        posBlocco = sv.tempo.posizione(t: inizio - ant, freq: f.freq, grandezza: f.strumenti.first?.ag.grandezzaPos ?? POSINFO_JUCE7)
         let r = giro(f.strumenti.map { ($0.slot, $0.ag, $0.slot.prendiNote(inizio: inizio, anticipo: ant, freq: f.freq), nil) })
         var secco: [Int: [Float]] = [:]
         let comp = sv.compensa

@@ -6,7 +6,7 @@
 import Foundation
 import Darwin
 
-let VERSIONE = "1.0v"                              // "s" = Swift (si vede nel rack accanto al LED del Bridge)
+let VERSIONE = "1.0z"                              // "s" = Swift (si vede nel rack accanto al LED del Bridge)
 let FORMATI = ["vst3": 0, "vst": 1, "audiounit": 2]
 
 struct Impostazioni {
@@ -40,6 +40,13 @@ struct Impostazioni {
     }
 }
 
+/// RackA1 0.8: dove e' rimasto fermo (massimo degli ultimi secondi). Numeri piccoli e richieste in ritardo = fila nella rete dell'Amiga.
+private func fermiA1(_ d: Diagnosi) -> String {
+    guard let v = d.a1, v.count == 3 else { return "" }
+    let m = v.map { String(format: "%.1f", Double($0) / 1000) }
+    return " | RackA1 fermo al massimo: sveglia " + m[0] + ", ricezione " + m[1] + ", invio " + m[2] + " ms"
+}
+
 struct FotoMotore {
     var strumenti: [(slot: Slot, ag: AudioGridder, arne: Int, volume: Int, muto: Int)] = []
     var effetti: [Int: (Slot, AudioGridder)] = [:]
@@ -60,6 +67,7 @@ final class Servizio: @unchecked Sendable {
     private let lockInvio = NSLock()
     lazy var motore = Motore(self)
     let reg = Registratore()
+    let tempo = Tempo()                             // 1.0w: tempo, battuta e play ai plugin (Tempo.swift)
     var obiettivo = 8                               // riserva audio (blocchi), dal rack ("RISE")
     // RISERVA AUTOMATICA (08/12/2026, l'utente: il ritardo e' il cuore). "RISE" con il bit 0x80 = automatica, partendo
     // dalla base. A un buco cresce di 2 blocchi (~11 ms) fino a 16, al massimo una volta al secondo; torna alla base
@@ -276,6 +284,7 @@ final class Servizio: @unchecked Sendable {
             _ = try ag.listaPlugin()                    // AudioGridder manda sempre prima l'elenco: va letto
             let ris = try ag.caricaPlugin(pid, attesa: 240)       // Native Instruments ci mette anche minuti
             try ag.misuraPosInfo()
+            if ag.grandezzaPos != POSINFO_JUCE7 { log("AudioGridder: posizione di \(ag.grandezzaPos) byte, non la conosco: niente tempo ai plugin") }
             lock.lock()
             if s.stato != 1 || s.giro != giro { lock.unlock(); ag.chiudi(); return }   // tolto o ricaricato intanto
             s.ag = ag
@@ -495,6 +504,8 @@ final class Servizio: @unchecked Sendable {
         lock.unlock()
         var bit: UInt32 = 0, testo = ""
         for m in msgs {
+            if m.count == 1 && m[0] >= 0xF8 { tempo.tempoReale(m[0], t); continue }   // 1.0w: clock e Start/Stop vanno al tempo, non ai plugin
+            if m[0] == 0xF2 { if m.count == 3 { tempo.tempoReale(0xF2, t, m[1], m[2]) }; continue }   // 1.0x: posizione nel brano
             if m.count == 3 && (0x90...0x9F).contains(m[0]) && m[2] != 0 {
                 testo += String(format: "%.4f\t%d\t%d\t%d\t%@\n", t, Int(m[0] & 15) + 1, Int(m[1]), Int(m[2]), via)
                 noteRicevute += 1
@@ -549,6 +560,8 @@ final class Servizio: @unchecked Sendable {
         case "REGI" where d.count >= 3:
             if d[0] != 0 { reg.avvia(formato: Int(d[1]), dove: Int(d[2]), cartella: primoTesto(d[3...], latin: d[2] != 0), frequenza: frequenza()) }
             else { reg.ferma() }
+        case "TEMP" where d.count >= 3:             // VSTRack 0.22: BPM in decimi (2 byte) e 1 = sempre dal rack
+            tempo.dalRack(decimi: Int(d[0]) << 8 | Int(d[1]), soloRack: d[2] != 0, aMano: d.count >= 4 && d[3] != 0)
         case "CMAC": scegliCartellaMac()
         case "SERI" where d.count >= 1:
             if d[0] != 0 { avviso("Bridge Swift: il MIDI dal cavo FTDI arriva presto; usa 'Attiva MED senza cavo'") }
@@ -572,6 +585,7 @@ final class Servizio: @unchecked Sendable {
             lockInvio.lock(); self.c = c; lockInvio.unlock()
             log("VSTRack collegato da \(da)")
             cana = -1
+            lockLed.lock(); tempoDetto = []; lockLed.unlock()                    // 1.0x: il tempo si ridice al rack nuovo
             rifaiCanali()
             do {
                 while true {
@@ -600,6 +614,7 @@ final class Servizio: @unchecked Sendable {
         var ahi = false, freq = FREQ, obiettivo = 8, renderMedio = 0.0, renderMax = 0.0, auto = false
         var registra = false, secondiReg = 0, note = 0
     }
+    private var tempoDetto: [UInt8] = []             // ultimo "TEMR" mandato (lockLed)
     private var renderMaxGUI = 0.0
     func fotoGUI() -> Foto {
         var f = Foto()
@@ -625,6 +640,11 @@ final class Servizio: @unchecked Sendable {
                 usleep(80_000)
                 lockLed.lock(); let m = led; led = 0; lockLed.unlock()
                 if m != 0 { invia("LEDM", [UInt8(m >> 8 & 255), UInt8(m & 255)]) }
+                let tr = tempo.perRack(adesso())                  // 1.0x: BPM e sorgente per il pannello ("TEMR"), solo se cambia
+                if collegato {
+                    lockLed.lock(); let nuovo = tr != tempoDetto; tempoDetto = tr; lockLed.unlock()
+                    if nuovo { invia("TEMR", tr) }
+                }
             }
         }
         Thread.detachNewThread { [self] in                    // LED del Bridge e di AudioGridderServer, ogni 2 s
@@ -688,7 +708,13 @@ final class Servizio: @unchecked Sendable {
                         log("RECUPERATI \(n == 0 ? "AHI" : "Arne \(n)"): \(recup) pacchetti persi in rete e rimandati in tempo (nessun tic)")
                         continue
                     }
-                    if nuovi <= 0 && persi <= 0 && pieni <= 0 { continue }
+                    if nuovi <= 0 && persi <= 0 && pieni <= 0 {
+                        if d.previsti >= 4 {
+                            log("RICHIESTE IN RITARDO \(n == 0 ? "AHI" : "Arne \(n)"): pausa max \(Int(d.pausaMax)) ms, mandati \(d.previsti) blocchi senza aspettare (nessun buco)"
+                                + fermiA1(d))
+                        }
+                        continue
+                    }
                     let chi: String
                     if persi > 0 { chi = "pacchetti di suono PERSI nella rete verso l'Amiga (\(persi))" }
                     // 08/12/2026 (download da Google Drive sul Mac): pausa 148 ms ma giro del filo 147 ms = era il MAC
@@ -700,7 +726,8 @@ final class Servizio: @unchecked Sendable {
                     else { chi = "nessuna pausa vista dal Mac: suono arrivato tardi all'Amiga (rete) o Amiga che non ha suonato in tempo" }
                     log("\(nuovi > 0 ? "BUCHI" : "PERSI") \(n == 0 ? "AHI" : "Arne \(n)") +\(nuovi > 0 ? nuovi : persi): \(chi) | pausa max \(Int(d.pausaMax)) ms (oltre 25 ms: \(d.pauseLunghe)), "
                         + "coda minima \(d.codaMin == Int.max ? -1 : d.codaMin) su \(obiettivo), blocco max \(String(format: "%.1f", mx)) ms, "
-                        + "giro max \(String(format: "%.1f", lavoro)) ms, persi \(d.persi == nil ? "? (RackA1 vecchio)" : String(persi)), pieni \(d.pieni == nil ? "?" : String(pieni)), recuperati \(d.recuperati == nil ? "?" : String(recup)), rimandati \(d.rimandati)")
+                        + "giro max \(String(format: "%.1f", lavoro)) ms, persi \(d.persi == nil ? "? (RackA1 vecchio)" : String(persi)), pieni \(d.pieni == nil ? "?" : String(pieni)), recuperati \(d.recuperati == nil ? "?" : String(recup)), rimandati \(d.rimandati), "
+                        + "mandati senza richiesta \(d.previsti)" + fermiA1(d))
                 }
             }
         }

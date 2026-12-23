@@ -29,7 +29,7 @@ final class AudioGridder: @unchecked Sendable {
     private let lockCmd = NSLock()                   // sul collegamento dei comandi scrivono piu' fili
     /// latenza del plugin (campioni) come la dice AudioGridder in OGNI risposta audio: cambia col preset (Ozone...)
     private(set) var latenzaOra = 0
-    private var posInfo = 0                          // grandezza della PositionInfo di JUCE (si misura)
+    private(set) var posInfo = 0                          // grandezza della PositionInfo di JUCE (si misura)
     private var richiesta: [UInt8] = []              // intestazione + audio + MIDI + PositionInfo: si riusa
     /// Immagini del plugin (larghezza, altezza, larghezza e altezza col margine, scala, byte compressi): passo 3.
     var suImmagine: ((Int, Int, Int, Int, Double, [UInt8]) -> Void)?
@@ -181,7 +181,7 @@ final class AudioGridder: @unchecked Sendable {
     // ---------- audio ----------
     /// Solo la richiesta: il motore manda a tutti i plugin e POI legge le risposte (lavorano in parallelo).
     /// ingresso: canaliIn canali di 'blocco' float, uno dopo l'altro (planare), o nil (strumento).
-    func mandaRichiesta(midi: [(Int, [UInt8])], ingresso: UnsafeBufferPointer<Float>?) throws {
+    func mandaRichiesta(midi: [(Int, [UInt8])], ingresso: UnsafeBufferPointer<Float>?, posizione: [UInt8] = []) throws {
         guard let a = audio else { throw ErroreAG("non collegato") }
         let nIn = ingresso == nil ? 0 : canaliIn
         richiesta.removeAll(keepingCapacity: true)
@@ -196,7 +196,8 @@ final class AudioGridder: @unchecked Sendable {
             var e = Byte(); e.i32le(campione); e.i32le(byte.count); e.byte(byte)
             richiesta.append(contentsOf: e.b)
         }
-        richiesta.append(contentsOf: repeatElement(0, count: posInfo))
+        if posizione.count == posInfo { richiesta.append(contentsOf: posizione) }   // 1.0w: tempo e battuta (Tempo.swift)
+        else { richiesta.append(contentsOf: repeatElement(0, count: posInfo)) }
         try richiesta.withUnsafeBytes { try a.manda($0) }
     }
 
@@ -219,6 +220,8 @@ final class AudioGridder: @unchecked Sendable {
 
     /// La grandezza della PositionInfo di JUCE non e' scritta da nessuna parte: si misura. Si manda l'intestazione
     /// (solo MIDI) e poi zeri a gruppi di 8 byte finche' il server risponde.
+    var grandezzaPos: Int { posInfo }
+
     func misuraPosInfo(massimo: Int = 512) throws {
         guard let a = audio else { throw ErroreAG("non collegato") }
         var h = Byte(capienza: 40)
