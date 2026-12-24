@@ -9,15 +9,14 @@ and their sound comes back over the network to the Amiga (Arne channels on a Vam
 
 *You make music on the Amiga. The other computer just does the heavy lifting.*
 
-By **SkIzZoLFs / LfsCrew** — beta. Released archives: **0.25** (Amiga) / **1.0z** (Mac Bridge) / **1.0yW6** (Windows Bridge, test version).
-Sources in this repository: **0.27** (Amiga) / Mac Bridge of 24.12.2026 / **1.0yW8** (Windows Bridge), in beta testing: the archives come with the next release.
+By **SkIzZoLFs / LfsCrew** — beta, version **0.27** (Amiga) / **1.0z of 24.12.2026** (Mac Bridge) / **1.0yW8** (Windows Bridge, test version).
 
 > **AudioGridderServer is required.** The Bridge does not host the plugins itself: it asks
 > [AudioGridder](https://audiogridder.com) Server (free, by other authors, **not included**) to load and
 > run them. Install it on the Mac or PC and start it before the Bridge. Tested with AudioGridderServer 1.2.0 on Apple
 > Silicon and on Windows 11 ARM.
 
-## New in 0.27 (sources, in beta testing)
+## New in 0.27
 
 - **CPU meter**: the real Amiga CPU load (percentage and LED) in the rack header; Amiga stalls, with the likely culprit, in the Bridge log.
 - **Lighter plugin windows** (RackFinestra 0.11 + Mac Bridge): pictures travel in 8 or 16 bit with their own palette, so opening
@@ -176,10 +175,10 @@ ai tuoi programmi Amiga (OctaMED SoundStudio compreso, senza cavo MIDI).
 **Serve AudioGridderServer** (gratuito, di altri autori, non incluso): è lui che ospita i plugin. Va installato sul
 Mac o sul PC e acceso prima del Bridge.
 
-**Novità della 0.27 (sorgenti, in prova dai beta tester):** misuratore della CPU dell'Amiga nella testata del rack; finestre
+**Novità della 0.27:** misuratore della CPU dell'Amiga nella testata del rack; finestre
 dei plugin più leggere (8 o 16 bit con la loro tavolozza: aprire un plugin e cambiare preset è molte volte più veloce); clock di
 OctaMED senza cavo; volume di 1 in 1; GUI leggera in tutte le finestre; meno pacchetti di rete quando i canali tacciono; la
-riserva audio torna giù da sola dopo un buco. Gli archivi arrivano con la prossima release.
+riserva audio torna giù da sola dopo un buco.
 
 **Novità della 0.25:** Bridge anche per Windows (versione di prova); tempo ai plugin, con il BPM sul pannello del rack; clock
 MIDI dagli altri programmi Amiga con camd.library, con la scritta INTERNO / ESTERNO che dice chi comanda; meno buchi quando
