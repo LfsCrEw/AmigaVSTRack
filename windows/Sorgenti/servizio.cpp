@@ -88,13 +88,20 @@ void Servizio::buchiVisti() {
     if (!riservaAuto || o >= 16 || ora - tCresciuta <= 1) return;
     tCresciuta = ora;
     obiettivo = o = std::min(16, o + 2);
-    poi([o] { scriviLog(fmt(T("riserva automatica: buco -> %d blocchi (~%d ms) fino a brano fermo", "automatic reserve: gap -> %d blocks (~%d ms) until the song stops"), o, msBlocchi(o))); });
+    poi([o] { scriviLog(fmt(T("riserva automatica: buco -> %d blocchi (~%d ms), torna giu' dopo 15 s senza buchi", "automatic reserve: gap -> %d blocks (~%d ms), goes back down after 15 s without gaps"), o, msBlocchi(o))); });
 }
+/// W8 (24/12/2026, "perde il tempo"): la riserva cresciuta per un buco restava alta fino a brano fermo (anche 85 ms invece
+/// di 42). Ora scende anche suonando: dopo 15 s senza buchi, 2 blocchi ogni 5 s; le note seguono senza scatti.
 void Servizio::riservaTornaBase() {
     double ora = adesso();
-    if (!riservaAuto || obiettivo <= riservaBase || ora - tUltimaNota <= 10 || ora - tCresciuta <= 10) return;
-    obiettivo = riservaBase.load();
-    scriviLog(fmt(T("riserva automatica: brano fermo -> di nuovo %d blocchi (~%d ms)", "automatic reserve: song stopped -> back to %d blocks (~%d ms)"), obiettivo.load(), msBlocchi(obiettivo)));
+    if (!riservaAuto || obiettivo <= riservaBase) return;
+    if (ora - tUltimaNota > 10 && ora - tCresciuta > 10) {
+        obiettivo = riservaBase.load();
+        scriviLog(fmt(T("riserva automatica: brano fermo -> di nuovo %d blocchi (~%d ms)", "automatic reserve: song stopped -> back to %d blocks (~%d ms)"), obiettivo.load(), msBlocchi(obiettivo)));
+    } else if (ora - tCresciuta > 15 && ora - tScesa >= 5) {
+        obiettivo = std::max(riservaBase.load(), obiettivo.load() - 2); tScesa = ora;
+        scriviLog(fmt(T("riserva automatica: 15 s senza buchi -> %d blocchi (~%d ms)", "automatic reserve: 15 s without gaps -> %d blocks (~%d ms)"), obiettivo.load(), msBlocchi(obiettivo)));
+    }
 }
 
 // ---------------------------------------------------------------- slot e canali
@@ -493,6 +500,32 @@ void Servizio::comando(const std::string &t, const Byti &d) {
     else if (t == "CMAC") avviaFilo([this] { std::string r = accorcia(scegliCartella(), 250); invia("CMAC", Byti(r.begin(), r.end())); });
     else if (t == "SERI") { if (s != 0 && n) avviso(T("Bridge Windows: il MIDI dal cavo seriale non c'e'; usa 'Attiva MED senza cavo'", "Windows Bridge: no MIDI from the serial cable; use MED without cable")); }
     else if (t == "STAT") for (auto &x : slot) mandaSlot(x);
+    else if (t == "CPUA") cpuAmiga(std::string(d.begin(), d.end()));
+}
+/// W8 / VSTRack 0.27 (24/12/2026): la CPU vera dell'Amiga ogni 2 s, "cpu|fermo_ms|chi|fila_ms|chi|nome:perc,...".
+/// I FERMI (multitasking fermo oltre 25 ms) subito nel registro, col probabile colpevole; il riepilogo ogni 30 s.
+void Servizio::cpuAmiga(const std::string &t) {
+    std::vector<std::string> c;
+    size_t a = 0;
+    for (;;) { size_t b = t.find('|', a); c.push_back(t.substr(a, b == std::string::npos ? std::string::npos : b - a)); if (b == std::string::npos) break; a = b + 1; }
+    if (c.size() < 6) return;
+    int perc = atoi(c[0].c_str()), fermo = atoi(c[1].c_str()), fila = atoi(c[3].c_str());
+    std::string top;
+    for (size_t p = 0; p < c[5].size();) {
+        size_t q = c[5].find(',', p); std::string x = c[5].substr(p, q == std::string::npos ? std::string::npos : q - p);
+        size_t k = x.rfind(':'); if (k != std::string::npos) x = x.substr(0, k) + " " + x.substr(k + 1) + "%";
+        top += (top.empty() ? "" : ", ") + x;
+        if (q == std::string::npos) break; p = q + 1;
+    }
+    if (fermo >= 25) scriviLog(fmt(T("AMIGA FERMA %d ms (multitasking bloccato; probabile: %s) | CPU %d%%, %s",
+                                     "AMIGA STALLED %d ms (multitasking blocked; likely: %s) | CPU %d%%, %s"), fermo, c[2].c_str(), perc, top.c_str()));
+    if (perc >= 85 || fermo >= 40) cpuCarica = true;  // W8: immagini rallentate al prossimo giro da 5 s (come "Amiga in ritardo")
+    double ora = adesso();
+    if (ora - tCpuLog >= 30) {
+        tCpuLog = ora;
+        std::string f = fila >= 100 ? fmt(T(" | in testa di fila per %d ms: %s", " | at the head for %d ms in a row: %s"), fila, c[4].c_str()) : "";
+        scriviLog(fmt("AMIGA: CPU %d%% | %s%s", perc, top.c_str(), f.c_str()));
+    }
 }
 void Servizio::filoRegia() {
     std::unique_ptr<Ascoltatore> ls;
@@ -664,11 +697,12 @@ void Servizio::filoDiario() {
                         " | longest pause %d ms (over 25 ms: %d), lowest queue %d of %d, block max %.1f ms, loop max %.1f ms, lost %d, full %d, recovered %d, sent again %d, sent without request %d"),
                       (int)d.pausaMax, d.pauseLunghe, d.codaMin == INT_MAX ? -1 : d.codaMin, obiettivo.load(), mx, giroMax, persi, pieni, recup, d.rimandati, d.previsti) + fermiA1(d));
         }
-        // finestra aperta: meta' velocita' a ogni 5 s con l'Amiga in ritardo (fino a 15%)
+        // finestra aperta: meta' velocita' con l'Amiga in ritardo, MAI sotto meta' (W8: al 15% i preset arrivavano secondi dopo)
         double fa0 = fattoreFin.load(), fa1 = fa0;
         // 1.0yW4: risale (+25%) solo dopo 15 s di calma di fila (3 giri da 5 s), non subito dopo un intoppo
+        if (cpuCarica.exchange(false)) amigaTarda = true;     // W8: la CPU vera dell'Amiga (VSTRack 0.27) sopra il 70% o un fermo
         calmi = amigaTarda || agitato ? 0 : calmi + 1;
-        if (f && f->attiva) fa1 = amigaTarda ? std::max(0.15, fa0 * 0.5) : calmi >= 3 ? std::min(1.0, fa0 * 1.25) : fa0;
+        if (f && f->attiva) fa1 = amigaTarda ? std::max(0.5, fa0 * 0.5) : calmi >= 3 ? std::min(1.0, fa0 * 1.25) : fa0;
         else { fa1 = 1.0; calmi = 0; }
         if (fa1 != fa0) {
             fattoreFin = fa1;

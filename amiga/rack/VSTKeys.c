@@ -35,8 +35,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define VERSIONE "0.2"
-static const char versione[] = "$VER: VSTKeys " VERSIONE " (08.12.2026) tastiera dell'Amiga VST Rack - SkIzZoLFs / LfsCrew";
+#define VERSIONE "0.3"
+static const char versione[] = "$VER: VSTKeys " VERSIONE " (23.12.2026) tastiera dell'Amiga VST Rack - SkIzZoLFs / LfsCrew";
 
 /* 0.7 / 0.2 (08/12/2026): se il rack ha il suo schermo pubblico "AMIGAVSTRACK" la finestra va li', altrimenti sul Workbench */
 static struct Screen *schermo_rack(void)
@@ -222,6 +222,12 @@ static void testo(int x, int y, int c, const char *t)
     colore(c); Move(rp, win->BorderLeft + x, win->BorderTop + y + rp->TxBaseline); Text(rp, (STRPTR)t, strlen(t));
 }
 static int largo(const char *t) { return TextLength(rp, (STRPTR)t, strlen(t)); }
+/* 0.3 (utente 23/12/2026: "professionale e leggerissima"): il bordo come 4 righe, non un rettangolo pieno sotto quello
+ * chiaro (che per un attimo faceva vedere il tasto tutto nero) */
+static void cornice(int x, int y, int w, int h, int c)
+{
+    box(x, y, w, 1, c); box(x, y + h - 1, w, 1, c); box(x, y, 1, h, c); box(x + w - 1, y, 1, h, c);
+}
 
 static void misure(void)
 {
@@ -263,7 +269,7 @@ static int giu_nota(int n)
 static void disegna_bianco(int i)
 {
     int x = x0_tasti + i * wk, n = nota_bianco(i);
-    box(x, y_tasti, wk, h_tasti, C_BORDO);
+    box(x, y_tasti, 1, h_tasti, C_BORDO); box(x + wk - 1, y_tasti, 1, h_tasti, C_BORDO); box(x, y_tasti + h_tasti - 1, wk, 1, C_BORDO);
     box(x + 1, y_tasti, wk - 2, h_tasti - 1, giu_nota(n) ? C_BIANCO_GIU : C_BIANCO);
     if (n % 12 == 0 && wk >= 12) {               /* il Do con il suo nome, in basso */
         char t[8];
@@ -303,34 +309,78 @@ struct Zona { int x, w, tipo; };
 static struct Zona zona[8];
 static int n_zone = 0;
 
-static void comando(int *x, int tipo, const char *t, int acceso, int frecce)
+/* 0.3: il testo di un comando, e la sua larghezza FISSA (quella del valore piu' lungo): cambiando valore il tasto non
+ * si allarga e non spinge gli altri, quindi si ridisegna lui solo */
+static int comando_testo(int tipo, char *s)          /* torna 1 se acceso (ambra) */
+{
+    switch (tipo) {
+    case Z_CAN:   sprintf(s, "<  CANALE %d  >", canale); break;
+    case Z_OTT:   sprintf(s, "<  OTTAVA %d  >", ottava); break;
+    case Z_VEL:   sprintf(s, "<  VEL %d  >", vel); break;
+    case Z_USC:   strcpy(s, uscita ? "USCITA CAMD" : "USCITA Rack"); break;
+    case Z_CLU:   sprintf(s, "<  %.60s  >", cluster_scelto[0] ? cluster_scelto : "(nessuna)"); break;
+    case Z_SUS:   strcpy(s, "SUSTAIN"); return sustain;
+    default:      strcpy(s, "FERMA TUTTO"); break;
+    }
+    return 0;
+}
+static int comando_largo(int tipo)
 {
     char s[100];
-    int w;
-    if (frecce) sprintf(s, "<  %s  >", t); else strcpy(s, t);
-    w = largo(s) + 14;
+    int a, b;
+    switch (tipo) {
+    case Z_CAN: return largo("<  CANALE 16  >") + 14;
+    case Z_OTT: return largo("<  OTTAVA 8  >") + 14;
+    case Z_VEL: return largo("<  VEL 127  >") + 14;
+    case Z_USC: a = largo("USCITA CAMD"); b = largo("USCITA Rack"); return (a > b ? a : b) + 14;
+    }
+    comando_testo(tipo, s);
+    return largo(s) + 14;
+}
+static void comando_disegna(int x, int w, int tipo)
+{
+    char s[100];
+    int acceso = comando_testo(tipo, s);
+    cornice(x, 4, w, barra_h - 8, C_BORDO);
+    box(x + 1, 5, w - 2, barra_h - 10, acceso ? C_AMBRA : C_TASTO);
+    testo(x + (w - largo(s)) / 2, 4 + (barra_h - 8 - rp->TxHeight) / 2, acceso ? C_NERO : C_TESTO, s);
+}
+static void comando(int *x, int tipo)
+{
+    int w = comando_largo(tipo);
     if (*x + w > iw() - 4) return;               /* non ci sta: la finestra e' stretta */
-    box(*x, 4, w, barra_h - 8, C_BORDO);
-    box(*x + 1, 5, w - 2, barra_h - 10, acceso ? C_AMBRA : C_TASTO);
-    testo(*x + 7, 4 + (barra_h - 8 - rp->TxHeight) / 2, acceso ? C_NERO : C_TESTO, s);
+    comando_disegna(*x, w, tipo);
     zona[n_zone].x = *x; zona[n_zone].w = w; zona[n_zone].tipo = tipo; n_zone++;
     *x += w + 6;
+}
+static int x_stato = 4;                          /* dove comincia la scritta di stato, dopo i comandi */
+static void ridisegna_comando(int tipo)          /* 0.3: solo quel tasto */
+{
+    int i;
+    SetDrMd(rp, JAM1);
+    for (i = 0; i < n_zone; i++) if (zona[i].tipo == tipo) comando_disegna(zona[i].x, zona[i].w, tipo);
+}
+static void ridisegna_stato(void)                /* 0.3: solo la scritta in fondo alla barra */
+{
+    SetDrMd(rp, JAM1);
+    box(x_stato, 0, iw() - x_stato, barra_h, C_BARRA);
+    if (stato[0] && x_stato + largo(stato) < iw() - 4) testo(x_stato + 4, (barra_h - rp->TxHeight) / 2, C_ROSSO, stato);
 }
 
 static void disegna_barra(void)
 {
-    char t[80];
     int x = 4;
     n_zone = 0;
     SetDrMd(rp, JAM1);
     box(0, 0, iw(), barra_h, C_BARRA);
-    sprintf(t, "CANALE %d", canale);       comando(&x, Z_CAN, t, 0, 1);
-    sprintf(t, "OTTAVA %d", ottava);       comando(&x, Z_OTT, t, 0, 1);
-    sprintf(t, "VEL %d", vel);             comando(&x, Z_VEL, t, 0, 1);
-    comando(&x, Z_USC, uscita ? "USCITA CAMD" : "USCITA Rack", 0, 0);
-    if (uscita) comando(&x, Z_CLU, cluster_scelto[0] ? cluster_scelto : "(nessuna)", 0, 1);
-    comando(&x, Z_SUS, "SUSTAIN", sustain, 0);
-    comando(&x, Z_FERMA, "FERMA TUTTO", 0, 0);
+    comando(&x, Z_CAN);
+    comando(&x, Z_OTT);
+    comando(&x, Z_VEL);
+    comando(&x, Z_USC);
+    if (uscita) comando(&x, Z_CLU);
+    comando(&x, Z_SUS);
+    comando(&x, Z_FERMA);
+    x_stato = x;
     if (stato[0] && x + largo(stato) < iw() - 4) testo(x + 4, (barra_h - rp->TxHeight) / 2, C_ROSSO, stato);
 }
 
@@ -342,7 +392,25 @@ static void disegna_tutto(void)
     box(0, 0, iw(), ih(), C_FONDO);
     disegna_barra();
     for (i = 0; i < n_bianchi; i++) disegna_bianco(i);
+    for (i = 0; i < n_bianchi - 1; i++) if (ha_nero(i)) disegna_nero(i);   /* (come tasti_tutti, dopo il fondo) */
+}
+
+/* 0.3: tutti i tasti dipinti sopra se stessi (niente fondo cancellato prima): nessun lampeggio */
+static void tasti_tutti(void)
+{
+    int i;
+    for (i = 0; i < n_bianchi; i++) disegna_bianco(i);
     for (i = 0; i < n_bianchi - 1; i++) if (ha_nero(i)) disegna_nero(i);
+}
+static void cambia(int tipo, int dove);
+/* 0.3: cambio d'ottava: se i tasti restano gli stessi (quasi sempre) si rifanno solo loro e il comando OTTAVA */
+static void cambia_ottava(int d)
+{
+    int nb = n_bianchi, w = wk, x0 = x0_tasti;
+    cambia(Z_OTT, d);
+    misure();
+    if (nb == n_bianchi && w == wk && x0 == x0_tasti) { ridisegna_comando(Z_OTT); tasti_tutti(); }
+    else disegna_tutto();
 }
 
 /* x, y (dentro la finestra) -> nota, o -1 */
@@ -539,8 +607,14 @@ int main(void)
                 if (y < barra_h) {
                     for (i = 0; i < n_zone; i++)
                         if (x >= zona[i].x && x < zona[i].x + zona[i].w) {
-                            cambia(zona[i].tipo, x < zona[i].x + zona[i].w / 2 ? -1 : 1);
-                            if (zona[i].tipo == Z_OTT || zona[i].tipo == Z_USC) disegna_tutto(); else disegna_barra();
+                            int tp = zona[i].tipo, d = x < zona[i].x + zona[i].w / 2 ? -1 : 1;
+                            if (tp == Z_OTT) { cambia_ottava(d); break; }            /* 0.3: solo tasti e OTTAVA */
+                            cambia(tp, d);
+                            if (tp == Z_USC || tp == Z_CLU) disegna_barra();      /* cambia la fila dei comandi */
+                            else if (tp == Z_FERMA) { tasti_tutti(); ridisegna_comando(Z_SUS); }
+                            else ridisegna_comando(tp);                          /* 0.3: solo quel tasto */
+                            if (tp == Z_USC) tasti_tutti();
+                            break;
                         }
                 } else {
                     int n = nota_in(x, y);
@@ -570,23 +644,23 @@ int main(void)
                             if (n <= 127) { tasto_nota[rk] = n; tasto_can[rk] = canale - 1; accendi(canale - 1, n); disegna_nota(n); }
                         }
                     }
-                    else if (rk == 0x4F) { cambia(Z_OTT, -1); disegna_tutto(); }
-                    else if (rk == 0x4E) { cambia(Z_OTT, 1); disegna_tutto(); }
-                    else if (rk == 0x4C) { cambia(Z_VEL, 1); disegna_barra(); }
-                    else if (rk == 0x4D) { cambia(Z_VEL, -1); disegna_barra(); }
-                    else if (rk == 0x4A) { cambia(Z_CAN, -1); disegna_barra(); }
-                    else if (rk == 0x5E) { cambia(Z_CAN, 1); disegna_barra(); }
-                    else if (rk == 0x40) { metti_sustain(1); disegna_barra(); }
-                    else if (rk == 0x45) { ferma_tutto(); disegna_tutto(); }
+                    else if (rk == 0x4F) cambia_ottava(-1);
+                    else if (rk == 0x4E) cambia_ottava(1);
+                    else if (rk == 0x4C) { cambia(Z_VEL, 1); ridisegna_comando(Z_VEL); }
+                    else if (rk == 0x4D) { cambia(Z_VEL, -1); ridisegna_comando(Z_VEL); }
+                    else if (rk == 0x4A) { cambia(Z_CAN, -1); ridisegna_comando(Z_CAN); }
+                    else if (rk == 0x5E) { cambia(Z_CAN, 1); ridisegna_comando(Z_CAN); }
+                    else if (rk == 0x40) { metti_sustain(1); ridisegna_comando(Z_SUS); }
+                    else if (rk == 0x45) { ferma_tutto(); tasti_tutti(); ridisegna_comando(Z_SUS); }
                 } else {
                     if (tasto_nota[rk] >= 0) { int n = tasto_nota[rk]; spegni(tasto_can[rk], n); tasto_nota[rk] = -1; disegna_nota(n); }
-                    else if (rk == 0x40) { metti_sustain(0); disegna_barra(); }
+                    else if (rk == 0x40) { metti_sustain(0); ridisegna_comando(Z_SUS); }
                 }
             }
         }
         {   int prima = rack_c_e;
             svuota();                             /* tutto quello che e' successo in questo giro, in un colpo */
-            if (rack_c_e != prima) disegna_barra();            /* "il rack non e' aperto" compare o sparisce */
+            if (rack_c_e != prima) ridisegna_stato();          /* "il rack non e' aperto" compare o sparisce: solo la scritta */
         }
     }
 

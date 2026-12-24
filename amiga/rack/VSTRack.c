@@ -14,6 +14,17 @@
  *   - SALVA / APRI: un progetto e' una cartella Nome.vstrack (rack.txt + stato di ogni plugin + Appunti.txt);
  *     APPUNTI apre il foglio delle note nell'editor (EDITOR=, di base Ed); aprendo un progetto con note, si aprono
  *
+ *   - 0.27 (24/12/2026): MISURATORE DELLA CPU vera dell'Amiga (cpu.c): CPU % e LED nella testata, al posto dei crediti
+ *     (ora nel titolo della finestra); i FERMI dell'Amiga (Forbid/Disable di un driver o di un programma) col nome
+ *     del probabile colpevole vanno al Bridge, che li scrive nel registro accanto ai BUCHI (utente 24/12/2026).
+ *   - 0.26 (23/12/2026): il CLOCK di OctaMED arriva anche senza cavo: OctaMED non lo mette nella coda seriale (lo scrive
+ *     diretto nella porta), il lavoratore delle note si mette davanti al suo gestore TBE e conta i colpi (Preferenze:
+ *     "Clock di OctaMED", spegnibile). REC: "PC" invece di "Mac" quando il Bridge e' quello per Windows.
+ *     Volume di 1 in 1 (Shift = di 5) nel rack e nel MIXER; MIDI, ARNE e VOL si scrivono a mano cliccando sul numero;
+ *     con l'uscita AHI sopra il canale c'e' scritto AHI (utente 23/12/2026).
+ *     GUI LEGGERA in tutte le finestre (rack, MIXER, FX, REC; VSTKeys 0.3): un clic ridisegna SOLO il pezzo che cambia
+ *     (riquadro del valore, tasto MUTE + LED, numero del BPM...), mai il modulo/la riga intera con tutte le scritte:
+ *     niente piu' "rimbalzo" su MUTE, GUI e nomi (utente 23/12/2026: "professionale e leggerissima").
  *   - 0.25 (19/12/2026): scritta INTERNO / ESTERNO accanto al BPM: chi comanda il tempo. Fermato il clock resta il suo
  *     numero, finche' non si tocca il BPM o CLOCK qui. CAMD tutta nel lavoratore delle note (come AmigaPeyoteDAW): un
  *     driver MIDI lento non ferma la finestra, e disegno o Preferenze non ritardano note e clock. Senza OctaMED il
@@ -79,9 +90,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define VERSIONE "0.25"
-static const char versione[] = "$VER: VSTRack " VERSIONE " (19.12.2026) Amiga VST Rack - SkIzZoLFs / LfsCrew";
-static const char titolo_rack[] = "Amiga VST Rack " VERSIONE;
+#define VERSIONE "0.27"
+static const char versione[] = "$VER: VSTRack " VERSIONE " (24.12.2026) Amiga VST Rack - SkIzZoLFs / LfsCrew";
+static const char titolo_rack[] = "Amiga VST Rack " VERSIONE " - SkIzZoLFs / LfsCrew";   /* 0.27: i crediti qui */
 
 /* cybergraphics.library: solo quello che serve */
 struct Library *CyberGfxBase = NULL;
@@ -247,6 +258,7 @@ static struct Screen *blocca_schermo(void)   /* lo schermo del rack (da sbloccar
 }
 static int   midi_seriale = 0;           /* 1 = "Attiva MED": le note di OctaMED vanno ai plugin */
 static UBYTE *med_dati = NULL;          /* iv_Data del gestore MIDI di OctaMED (NULL = non trovato), vedi leggi_med */
+static volatile int med_clock = 1;       /* 0.26: 1 = ci si aggancia alla porta seriale per il clock di OctaMED (senza cavo) */
 static int   med_via = 0;                /* 0 = senza cavo (VSTRack legge la coda MIDI di OctaMED in memoria), 1 = dal cavo FTDI (Bridge) */
 static int   uscita = 0;                 /* 0 = canali Arne (Vampire V4, un RackA1 per canale), 1 = AHI (un RackAHI, qualunque scheda) */
 static ULONG ahi_modo = 0;               /* modo audio di AHI (0 = quello di serie di AHI) */
@@ -263,9 +275,27 @@ static int   tempo_solo_rack = 0;        /* 0.22: 0 = il clock (OctaMED, DAW) se
 static int   tempo_vivo = 0;             /* 0.24: dal Bridge 1.0x ("TEMR"): 1 = ai plugin va il tempo ESTERNO */
 static int   tempo_arriva = 0;           /* 0.25: 1 = i colpi del clock arrivano adesso (0 = fermo, si tiene l'ultimo BPM) */
 static int   tempo_decimi = 0;           /* 0.24: il BPM del clock, in decimi */
-static int   bpm_rid = 0;                /* 0.24: sezione BPM da ridisegnare (solo lei) */
+static int   bpm_rid = 0;                /* 0.24: sezione BPM da ridisegnare (solo lei). 0.26: SOLO i pezzi che cambiano: */
+#define BR_NUM   1                       /*   il numero */
+#define BR_CHI   2                       /*   INTERNO / ESTERNO */
+#define BR_CLOCK 4                       /*   il tasto CLOCK */
+#define BR_TUTTO 7
 static int   bpm_scrivo = 0;             /* 0.24: si sta scrivendo il numero */
 static char  bpm_testo[4];
+/* 0.26: i pezzi di un modulo che si ridisegnano da soli (ridisegna_pezzi) */
+#define PZ_MIDI 1
+#define PZ_ARNE 2
+#define PZ_VOL  4
+#define PZ_MUTO 8                        /* tasto MUTE + LED (cambia colore col MUTE) */
+static int   val_scrivo = 0;             /* 0.26: A_MIDI_N / A_ARNE_N / A_VOL_N mentre si scrive un numero dello slot */
+static int   val_slot = 0;
+static char  val_testo[4];
+/* 0.26: volume a passi di 1 (5 era troppo, utente 23/12/2026); con Shift di 5 in 5 come prima */
+static int vol_passo(int v, int su, int grande)
+{
+    if (!grande) return su ? (v < 200 ? v + 1 : 200) : (v > 0 ? v - 1 : 0);
+    return su ? (v <= 195 ? v / 5 * 5 + 5 : 200) : (v >= 5 ? (v - 1) / 5 * 5 : 0);
+}
 static ULONG t_bpm_salva = 0;            /* 0.24: preferenze da salvare (2 s dopo l'ultimo tocco) */
 static int   rete_veloce = 1;            /* 1 = rete e RackA1 a priorita' 21 mentre il rack e' aperto (niente buchi trascinando le finestre) */
 static char  midi_in[64];                /* cluster CAMD da cui ascoltare (tastiera), "" = spento */
@@ -460,6 +490,9 @@ static void aggiorna_canali(void);
 static void ridisegna_modulo(int i);
 static void stato_arrivato(void);
 static void fader_segna(int n);
+static void fader_segna_vol(int n);
+static void ridisegna_pezzi(int i, int quali);
+static void ridisegna_nome(int i);
 
 static void esegui(void)
 {
@@ -479,8 +512,10 @@ static void esegui(void)
         p = prendi_testo(p, fine, s->msg, sizeof(s->msg));
         prendi_testo(p, fine, s->id, sizeof(s->id));        /* dal Bridge 0.3 */
         aggiorna_canali();
-        if (n < SLOT_VIS && (prima.stato != s->stato || prima.vol != s->vol || prima.muto != s->muto || strcmp(prima.nome, s->nome)))
+        if (n < SLOT_VIS && (prima.stato != s->stato || strcmp(prima.nome, s->nome)))
             fader_segna(n);                                  /* 0.20: la sua striscia nel MIXER a fader */
+        else if (n < SLOT_VIS && (prima.vol != s->vol || prima.muto != s->muto))
+            fader_segna_vol(n);                              /* 0.26: solo fader e numero, non la striscia intera */
         /* effetto del MIXER: si ridisegna il MIXER. Rack: solo i valori diversi = basta il modulo; il resto = tutto */
         /* 0.19: il MIXER intero solo se l'effetto e' cambiato davvero (il Bridge rimanda lo slot anche per la latenza) */
         if (n >= EFF_BASE) {
@@ -489,11 +524,12 @@ static void esegui(void)
         }
         else if (prima.stato != s->stato || strcmp(prima.nome, s->nome) || strcmp(prima.marca, s->marca) ||
             strcmp(prima.formato, s->formato)) da_ridisegnare = 1;
-        else if (strcmp(prima.msg, s->msg)) {                  /* 0.19: solo il messaggio ("si carica...") = il suo modulo */
-            if (n < SLOT_VIS && !da_ridisegnare) ridisegna_modulo(n); else da_ridisegnare = 1;
+        else if (strcmp(prima.msg, s->msg)) {                  /* 0.19: solo il messaggio ("si carica..."). 0.26: solo nome+messaggio */
+            if (n < SLOT_VIS && !da_ridisegnare) ridisegna_nome(n); else da_ridisegnare = 1;
         }
         else if (prima.midi != s->midi || prima.arne != s->arne || prima.vol != s->vol || prima.muto != s->muto) {
-            if (n < SLOT_VIS && !da_ridisegnare) ridisegna_modulo(n); else da_ridisegnare = 1;
+            if (n < SLOT_VIS) ridisegna_pezzi(n, (prima.midi != s->midi ? PZ_MIDI : 0) | (prima.arne != s->arne ? PZ_ARNE : 0) |
+                                                 (prima.vol != s->vol ? PZ_VOL : 0) | (prima.muto != s->muto ? PZ_MUTO : 0));
         }
     } else if ((!memcmp(hdr, "PLUG", 4) && plug_s) || (!memcmp(hdr, "EFFE", 4) && plug_e)) {
         UWORD i = msg_len >= 4 ? u16(msg) : 0xFFFF;
@@ -544,7 +580,8 @@ static void esegui(void)
         mixer_cmac();
     } else if (!memcmp(hdr, "TEMR", 4) && msg_len >= 3) {          /* 0.24: il tempo che ricevono i plugin */
         int vivo = msg[2] & 1, arriva = (msg[2] >> 2) & 1, dec = u16(msg);
-        if (vivo != tempo_vivo || arriva != tempo_arriva || (vivo && dec != tempo_decimi)) bpm_rid = 1;
+        if (vivo != tempo_vivo || arriva != tempo_arriva) bpm_rid |= BR_TUTTO;
+        else if (vivo && dec != tempo_decimi) bpm_rid |= BR_NUM;            /* 0.26: in play cambia solo il numero */
         tempo_vivo = vivo; tempo_arriva = arriva; tempo_decimi = dec;
     }
     /* etichette sconosciute: saltate (protocollo aperto) */
@@ -989,9 +1026,10 @@ static const ULONG colore_penna[6] = {0xEEEEEE, 0x9A9DA3, 0xF0A030, 0x101010, 0x
 
 /* zone cliccabili, rifatte a ogni disegno */
 enum { A_NIENTE, A_CARICA, A_TOGLI, A_MIDI_M, A_MIDI_P, A_ARNE_M, A_ARNE_P, A_VOL_M, A_VOL_P, A_MUTO, A_GUI,
-       A_SALVA, A_APRI, A_APPUNTI, A_MIXER, A_REC, A_TASTIERA, A_FX, A_BPM_M, A_BPM_P, A_BPM_N, A_CLOCK };
+       A_SALVA, A_APRI, A_APPUNTI, A_MIXER, A_REC, A_TASTIERA, A_FX, A_BPM_M, A_BPM_P, A_BPM_N, A_CLOCK,
+       A_MIDI_N, A_ARNE_N, A_VOL_N };    /* 0.26: clic sul numero = lo si scrive a mano */
 struct Zona { WORD x, y, w, h; UBYTE azione, n; };
-static struct Zona zona[SLOT_VIS * 12];
+static struct Zona zona[SLOT_VIS * 16];   /* 0.26: 13 zone per modulo (con i numeri da scrivere) + le altre */
 static int n_zone = 0;
 
 static int zone_si = 1;                  /* 0 = disegno parziale: le zone cliccabili restano quelle di prima */
@@ -1183,6 +1221,20 @@ static int strato_prova(void)
     return 1;
 }
 
+/* 0.26 (utente 23/12/2026: "rimbalza il refresh su MUTE, su GUI, su tutto... deve essere professionale e leggerissima"):
+ * REGOLA DI TUTTE LE FINESTRE: un clic ridisegna SOLO il pezzo che cambia. Ricopiare un'area grande del disegno (che
+ * non ha scritte) e poi riscrivere tutti i testi fa lampeggiare tutto quello che c'e' dentro. Qui: un riquadro del
+ * disegno della tela sullo schermo (va chiamato con lo schermo bloccato, dopo strato_libero). */
+static void pezzo_copia(int x, int y, int w, int h)
+{
+    __WritePixelArray(CyberGfxBase, tela, x, y, tela_w * 3, tela_win->RPort, tela_win->BorderLeft + x, tela_win->BorderTop + y,
+                      w, h, RECTFMT_RGB);
+}
+static void casella(int x, int y, int w, int h)        /* il riquadro scuro dei valori */
+{
+    rett(x, y, w, h, 0x101418); rilievo(x, y, w, h, 0x050607, 0x50545A);
+}
+
 /* solo il LED: un quadratino di 9x9 punti, senza ridisegnare tutto il rack */
 static void disegna_led_midi(int i, int acceso)
 {
@@ -1196,6 +1248,11 @@ static void disegna_led_midi(int i, int acceso)
     __WritePixelArray(CyberGfxBase, buf, X_LED_MIDI - 4, y + Y_LED_MIDI - 4, W * 3, win->RPort,
                       win->BorderLeft + X_LED_MIDI - 4, win->BorderTop + y + Y_LED_MIDI - 4, 9, 9, RECTFMT_RGB);
     UnlockLayerRom(win->WLayer);
+}
+
+static ULONG led_slot(struct Slot *s)
+{
+    return s->stato == 2 ? (s->muto ? 0x806010 : 0x20C050) : s->stato == 1 ? 0xE0A020 : s->stato == 3 ? 0xD03030 : 0x303236;
 }
 
 static void gruppo_valore(int x, int y, int az_meno, int n)
@@ -1212,7 +1269,7 @@ static void modulo_buf(int i)
 {
     struct Slot *s = &slot[i];
     int y = TESTA + i * (RIGA + SPAZIO);
-    ULONG led = s->stato == 2 ? (s->muto ? 0x806010 : 0x20C050) : s->stato == 1 ? 0xE0A020 : s->stato == 3 ? 0xD03030 : 0x303236;
+    ULONG led = led_slot(s);
     if (s->stato) sfumato(BORDO + 2, y, W - 2 * BORDO - 4, RIGA, 0x45484E, 0x2B2D31);
     else          sfumato(BORDO + 2, y, W - 2 * BORDO - 4, RIGA, 0x2A2C30, 0x222326);
     rilievo(BORDO + 2, y, W - 2 * BORDO - 4, RIGA, 0x5E6269, 0x141517);
@@ -1225,11 +1282,91 @@ static void modulo_buf(int i)
     led_midi_colore(i, y);
     gruppo_valore(X_ARNE, y, A_ARNE_M, i);
     gruppo_valore(X_VOL, y, A_VOL_M, i);
+    zona_nuova(X_MIDI + 20, y + 18, 48, 18, A_MIDI_N, i);
+    if (!uscita) zona_nuova(X_ARNE + 20, y + 18, 48, 18, A_ARNE_N, i);     /* con AHI il canale non conta */
+    zona_nuova(X_VOL + 20, y + 18, 48, 18, A_VOL_N, i);
     if (s->stato == 2) {
         tasto(X_MUTO, y + 11, 44, 20, s->muto);   zona_nuova(X_MUTO, y + 11, 44, 20, A_MUTO, i);
         tasto(X_GUI, y + 11, 36, 20, 0);          zona_nuova(X_GUI, y + 11, 36, 20, A_GUI, i);
     }
     if (s->stato) { tasto(X_TOGLI, y + 11, 20, 20, 0); zona_nuova(X_TOGLI, y + 11, 20, 20, A_TOGLI, i); }
+}
+
+/* 0.26: i pezzi di un modulo che si ridisegnano da soli */
+static UBYTE pezzi_rid[SLOT_VIS];        /* pezzi saltati perche' lo schermo era bloccato: si rifanno al giro dopo */
+
+static int pezzi_in_sospeso(void) { int i; for (i = 0; i < SLOT_VIS; i++) if (pezzi_rid[i]) return 1; return 0; }
+
+static void valore_testo(int i, int quali)  /* i numeri MIDI / ARNE / VOL di un modulo */
+{
+    char t[16];
+    struct Slot *s = &slot[i];
+    int y = TESTA + i * (RIGA + SPAZIO);
+    if (quali & PZ_MIDI) {
+        if (val_scrivo == A_MIDI_N && val_slot == i) sprintf(t, "%s_", val_testo);
+        else if (s->midi) sprintf(t, "%d", (int)s->midi); else strcpy(t, "Tutti");
+        scrivi_centro(X_MIDI + 20, y + 18, 48, 18, val_scrivo == A_MIDI_N && val_slot == i ? P_BIANCO : P_AMBRA, t);
+    }
+    if (quali & PZ_ARNE) {
+        if (val_scrivo == A_ARNE_N && val_slot == i) sprintf(t, "%s_", val_testo);
+        else if (uscita) strcpy(t, "AHI"); else sprintf(t, "%d", (int)s->arne);
+        scrivi_centro(X_ARNE + 20, y + 18, 48, 18, val_scrivo == A_ARNE_N && val_slot == i ? P_BIANCO : uscita ? P_GRIGIO : P_AMBRA, t);
+    }
+    if (quali & PZ_VOL) {
+        if (val_scrivo == A_VOL_N && val_slot == i) sprintf(t, "%s_", val_testo);
+        else sprintf(t, "%d%%", (int)s->vol);
+        scrivi_centro(X_VOL + 20, y + 18, 48, 18, val_scrivo == A_VOL_N && val_slot == i ? P_BIANCO : P_AMBRA, t);
+    }
+}
+
+/* solo i riquadri che cambiano (48x18 ciascuno), MAI il modulo intero: niente lampeggio su MUTE, GUI, nome... */
+static void ridisegna_pezzi(int i, int quali)
+{
+    struct Slot *s = &slot[i];
+    int y = TESTA + i * (RIGA + SPAZIO);
+    if (!win || !buf || i < 0 || i >= SLOT_VIS || !quali) return;
+    if (da_ridisegnare) return;                      /* arriva comunque il disegno intero */
+    su_rack();
+    if (quali & PZ_MIDI) casella(X_MIDI + 20, y + 18, 48, 18);
+    if (quali & PZ_ARNE) casella(X_ARNE + 20, y + 18, 48, 18);
+    if (quali & PZ_VOL)  casella(X_VOL + 20, y + 18, 48, 18);
+    if (quali & PZ_MUTO) {
+        cerchio(X_LED, y + RIGA / 2, 5, led_slot(s), s->stato ? 0xFFFFFF : 0x505257);
+        if (s->stato == 2) tasto(X_MUTO, y + 11, 44, 20, s->muto);
+    }
+    if (quali & PZ_ARNE) piede_rid = 1;              /* il conto dei canali in fondo */
+    if (!strato_libero()) { pezzi_rid[i] |= (UBYTE)quali; return; }
+    pezzi_rid[i] &= (UBYTE)~quali;
+    if (quali & PZ_MIDI) pezzo_copia(X_MIDI + 20, y + 18, 48, 18);
+    if (quali & PZ_ARNE) pezzo_copia(X_ARNE + 20, y + 18, 48, 18);
+    if (quali & PZ_VOL)  pezzo_copia(X_VOL + 20, y + 18, 48, 18);
+    if (quali & PZ_MUTO) {
+        pezzo_copia(X_LED - 5, y + RIGA / 2 - 5, 11, 11);
+        if (s->stato == 2) pezzo_copia(X_MUTO, y + 11, 44, 20);
+    }
+    SetDrMd(win->RPort, JAM1);
+    valore_testo(i, quali);
+    if ((quali & PZ_MUTO) && s->stato == 2) scrivi_centro(X_MUTO, y + 11, 44, 20, s->muto ? P_AMBRA : P_BIANCO, "MUTE");
+    UnlockLayerRom(win->WLayer);
+}
+
+/* 0.26: solo il nome e la riga sotto (marca o "si carica..."), non il modulo intero */
+static void ridisegna_nome(int i)
+{
+    struct Slot *s = &slot[i];
+    int y = TESTA + i * (RIGA + SPAZIO);
+    char t[120];
+    if (!win || !buf || i < 0 || i >= SLOT_VIS || da_ridisegnare) return;
+    if (s->stato == 0) { ridisegna_modulo(i); return; }  /* slot vuoto: c'e' il tasto CARICA, cambia tutto */
+    su_rack();
+    zone_si = 0; modulo_buf(i); zone_si = 1;          /* nel disegno (memoria): sullo schermo solo il riquadro del nome */
+    if (!strato_libero()) { da_ridisegnare = 1; return; }
+    pezzo_copia(X_NOME, y + 3, L_NOME, RIGA - 6);
+    SetDrMd(win->RPort, JAM1);
+    scrivi(X_NOME, y + 6, P_BIANCO, s->nome, L_NOME);
+    if (s->stato == 2) sprintf(t, "%s  %s", s->marca, s->formato); else strcpy(t, s->msg);
+    scrivi(X_NOME, y + 22, s->stato == 3 ? P_ROSSO : P_GRIGIO, t, L_NOME);
+    UnlockLayerRom(win->WLayer);
 }
 
 /* il testo di un modulo, sopra l'immagine */
@@ -1249,17 +1386,12 @@ static void modulo_testo(int i)
         scrivi(X_NOME, y + 22, s->stato == 3 ? P_ROSSO : P_GRIGIO, t, L_NOME);
     }
     scrivi(X_MIDI + 20, y + 3, P_GRIGIO, "MIDI", 0);
-    scrivi(X_ARNE + 20, y + 3, P_GRIGIO, "ARNE", 0);
+    scrivi(X_ARNE + 20, y + 3, P_GRIGIO, uscita ? "AHI" : "ARNE", 0);    /* 0.26: con AHI c'e' scritto AHI */
     scrivi(X_VOL + 20, y + 3, P_GRIGIO, "VOL", 0);
     scrivi_centro(X_MIDI, y + 18, 18, 18, P_BIANCO, "<"); scrivi_centro(X_MIDI + 70, y + 18, 18, 18, P_BIANCO, ">");
     scrivi_centro(X_ARNE, y + 18, 18, 18, P_BIANCO, "<"); scrivi_centro(X_ARNE + 70, y + 18, 18, 18, P_BIANCO, ">");
     scrivi_centro(X_VOL, y + 18, 18, 18, P_BIANCO, "-");  scrivi_centro(X_VOL + 70, y + 18, 18, 18, P_BIANCO, "+");
-    if (s->midi) sprintf(t, "%d", (int)s->midi); else strcpy(t, "Tutti");
-    scrivi_centro(X_MIDI + 20, y + 18, 48, 18, P_AMBRA, t);
-    if (uscita) strcpy(t, "AHI"); else sprintf(t, "%d", (int)s->arne);
-    scrivi_centro(X_ARNE + 20, y + 18, 48, 18, uscita ? P_GRIGIO : P_AMBRA, t);
-    sprintf(t, "%d%%", (int)s->vol);
-    scrivi_centro(X_VOL + 20, y + 18, 48, 18, P_AMBRA, t);
+    valore_testo(i, PZ_MIDI | PZ_ARNE | PZ_VOL);
     if (s->stato == 2) {
         scrivi_centro(X_MUTO, y + 11, 44, 20, s->muto ? P_AMBRA : P_BIANCO, "MUTE");
         scrivi_centro(X_GUI, y + 11, 36, 20, P_BIANCO, "GUI");
@@ -1450,7 +1582,7 @@ static void bpm_buf(void)
     tasto(x_clock, Y_PROG, l_clock, 18, !tempo_solo_rack);
     zona_nuova(x_clock, Y_PROG, l_clock, 18, A_CLOCK, 0);
 }
-static void bpm_scritte(void)
+static void bpm_scritte(int q)                  /* 0.26: q = quali pezzi (BR_...); 8 = anche "-" "+" (disegno intero) */
 {
     char t[16];
     int vivo = tempo_vivo && coll == 2;
@@ -1458,27 +1590,31 @@ static void bpm_scritte(void)
     else if (!vivo)                   sprintf(t, "%d", bpm_rack);
     else if (tempo_decimi % 10)       sprintf(t, "%d.%d", tempo_decimi / 10, tempo_decimi % 10);
     else                              sprintf(t, "%d", tempo_decimi / 10);
-    scrivi_centro(x_bpm, Y_PROG, 18, 18, P_BIANCO, "-"); scrivi_centro(x_bpm + 70, Y_PROG, 18, 18, P_BIANCO, "+");
-    scrivi_centro(x_bpm + 20, Y_PROG, 48, 18, bpm_scrivo ? P_BIANCO : vivo ? P_VERDE : P_AMBRA, t);
-    scrivi_centro(x_chi, Y_PROG, l_chi, 18, vivo ? (tempo_arriva ? P_VERDE : P_GRIGIO) : P_AMBRA, vivo ? "ESTERNO" : "INTERNO");
-    scrivi_centro(x_clock, Y_PROG, l_clock, 18, tempo_solo_rack ? P_GRIGIO : vivo && tempo_arriva ? P_VERDE : P_BIANCO, "CLOCK");
+    if (q & 8) { scrivi_centro(x_bpm, Y_PROG, 18, 18, P_BIANCO, "-"); scrivi_centro(x_bpm + 70, Y_PROG, 18, 18, P_BIANCO, "+"); }
+    if (q & BR_NUM) scrivi_centro(x_bpm + 20, Y_PROG, 48, 18, bpm_scrivo ? P_BIANCO : vivo ? P_VERDE : P_AMBRA, t);
+    if (q & BR_CHI) scrivi_centro(x_chi, Y_PROG, l_chi, 18, vivo ? (tempo_arriva ? P_VERDE : P_GRIGIO) : P_AMBRA, vivo ? "ESTERNO" : "INTERNO");
+    if (q & BR_CLOCK) scrivi_centro(x_clock, Y_PROG, l_clock, 18, tempo_solo_rack ? P_GRIGIO : vivo && tempo_arriva ? P_VERDE : P_BIANCO, "CLOCK");
 }
 static void disegna_bpm(void)
 {
-    int l = x_clock + l_clock - x_bpm;
     if (!win || !buf) return;
     if (!l_clock) { bpm_rid = 0; da_ridisegnare = 1; return; }      /* rack non ancora disegnato */
     su_rack();
     zone_si = 0; bpm_buf(); zone_si = 1;
     if (!strato_libero()) return;                    /* resta bpm_rid: si riprova al giro dopo */
-    __WritePixelArray(CyberGfxBase, buf, x_bpm, Y_PROG, W * 3, win->RPort, win->BorderLeft + x_bpm, win->BorderTop + Y_PROG,
-                      l, 18, RECTFMT_RGB);
+    /* 0.26: si copiano SOLO i pezzi che cambiano, mai i tasti - + */
+    if (bpm_rid & BR_NUM)   pezzo_copia(x_bpm + 20, Y_PROG, 48, 18);
+    if (bpm_rid & BR_CHI)   pezzo_copia(x_chi, Y_PROG, l_chi, 18);
+    if (bpm_rid & BR_CLOCK) pezzo_copia(x_clock, Y_PROG, l_clock, 18);
     SetDrMd(win->RPort, JAM1);
-    bpm_scritte();
+    bpm_scritte(bpm_rid);
     bpm_rid = 0;
     UnlockLayerRom(win->WLayer);
 }
 
+static int cpu_x0(void);                        /* 0.27: cpu.c */
+static void cpu_buf(int xc, int w);
+static void cpu_scritta(int xc, int w);
 static void disegna_rack(void)
 {
     int i, j;
@@ -1499,6 +1635,7 @@ static void disegna_rack(void)
     rilievo(BORDO, 0, W - 2 * BORDO, TESTA - 4, 0x575B62, 0x111214);
     cerchio(X_LED_BR, (TESTA - 4) / 2, 5, led_bridge() ? 0x139040 : 0x901818, led_bridge() ? 0x90FFB0 : 0xFF9090);
     cerchio(X_LED_AGS, (TESTA - 4) / 2, 5, led_ags() ? 0x139040 : 0x901818, led_ags() ? 0x90FFB0 : 0xFF9090);
+    {   int xc = cpu_x0(), w = X_LED_BR - 16 - xc; if (w >= 40) cpu_buf(xc, w); }     /* 0.27: CPU e LED */
     /* moduli */
     for (i = 0; i < SLOT_VIS; i++) modulo_buf(i);
     /* piede */
@@ -1538,19 +1675,19 @@ static void disegna_rack(void)
                 scrivi(X_PROGETTO, yb, P_AMBRA, t, x_eti_bpm - 12 - X_PROGETTO);
             } else scrivi(X_PROGETTO, yb, P_GRIGIO, "(nessun progetto)", x_eti_bpm - 12 - X_PROGETTO);
             scrivi(x_eti_bpm, yb, P_GRIGIO, "BPM", 0);
-            bpm_scritte();
+            bpm_scritte(BR_TUTTO | 8);
         }
         for (i = 0; i < SLOT_VIS; i++) modulo_testo(i);
         piede_testo();
-        {   /* crediti in testata, dopo il titolo (in basso i tasti hanno preso il loro posto) */
-            int xc = BORDO + 12 + TextLength(win->RPort, "AMIGA VST RACK", 14) + 24;
-            if (X_LED_BR - 16 - xc > 40)
-                scrivi(xc, (TESTA - 4 - win->RPort->TxHeight) / 2, P_GRIGIO, "SkIzZoLFs / LfsCrew", X_LED_BR - 16 - xc);
+        {   /* 0.27: al posto dei crediti (ora nel titolo della finestra) la CPU dell'Amiga */
+            int xc = cpu_x0(), w = X_LED_BR - 16 - xc;
+            if (w >= 40) cpu_scritta(xc, w);
         }
     }
     da_ridisegnare = 0;
     bpm_rid = 0;
     led_da_rifare = 0;                               /* i LED sono appena stati disegnati tutti */
+    memset(pezzi_rid, 0, sizeof(pezzi_rid));         /* 0.26: e i pezzi dei moduli */
     UnlockLayerRom(win->WLayer);
 }
 
@@ -1877,6 +2014,7 @@ static void eventi_elenco(void)
 #include "mixer.c"
 #include "fader.c"
 #include "registra.c"
+#include "cpu.c"
 
 /* ======================================================================================================
  * PREFERENZE E POSIZIONI DELLE FINESTRE
@@ -1902,6 +2040,7 @@ static void leggi_prefs(void)
         else if (!strcmp(riga, "SCHERMO"))  schermo_proprio = !strcmp(v, "PROPRIO");
         else if (!strcmp(riga, "MIDI_SERIALE")) midi_seriale = (*v == '1');
         else if (!strcmp(riga, "MED_VIA"))      med_via = !strcmp(v, "CAVO");
+        else if (!strcmp(riga, "MED_CLOCK"))    med_clock = strcmp(v, "NO") != 0;
         else if (!strcmp(riga, "USCITA"))       uscita = !strcmp(v, "AHI");
         else if (!strcmp(riga, "AHI_MODO"))     { ULONG x = 0; char *q = v; while (*q) { int d = *q >= '0' && *q <= '9' ? *q - '0' : (*q | 32) >= 'a' && (*q | 32) <= 'f' ? (*q | 32) - 'a' + 10 : -1; if (d < 0) break; x = x * 16 + d; q++; } ahi_modo = x; }
         else if (!strcmp(riga, "RETE_VELOCE"))  rete_veloce = (*v != '0');
@@ -1941,8 +2080,8 @@ static int scrivi_prefs(const char *nome)
     sprintf(t, "REG_FORMATO=%s\nREG_DOVE=%s\nREG_MAC=%s\nREG_AMIGA=%s\nREGISTRA_X=%ld\nREGISTRA_Y=%ld\nAVVISI_IN=%s\n", reg_formato ? "AIFF" : "WAV",
             reg_dove ? "AMIGA" : "MAC", reg_mac, reg_amiga, (long)reg_x, (long)reg_y, avvisi_shell ? "SHELL" : "PIEDE");
     FPuts(h, t);
-    sprintf(t, "MIDI_LIB_NOME=%s\nSCHERMO=%s\nFADER_X=%ld\nFADER_Y=%ld\nBPM=%d\nTEMPO_DA=%s\n", midi_lib_nome, schermo_proprio ? "PROPRIO" : "WB",
-            (long)fad_x, (long)fad_y, bpm_rack, tempo_solo_rack ? "RACK" : "CLOCK");
+    sprintf(t, "MIDI_LIB_NOME=%s\nSCHERMO=%s\nFADER_X=%ld\nFADER_Y=%ld\nBPM=%d\nTEMPO_DA=%s\nMED_CLOCK=%s\n", midi_lib_nome, schermo_proprio ? "PROPRIO" : "WB",
+            (long)fad_x, (long)fad_y, bpm_rack, tempo_solo_rack ? "RACK" : "CLOCK", med_clock ? "SI" : "NO");
     FPuts(h, t);
     Close(h);
     return 1;
@@ -2276,18 +2415,141 @@ static void nl_metti(struct Pacchetto *p, const UBYTE *m, int l)
     memcpy(p->b + p->n, m, l); p->n += l;
 }
 
+/* ======================================================================================================
+ * 0.26: IL CLOCK DI OCTAMED (scoperto 23/12/2026 leggendo la memoria con OctaMED SoundStudio 1.03c in Play)
+ * Il clock NON passa dall'anello: OctaMED accende un byte (suo blocco +$0D) e il suo gestore TBE, prima di ogni byte
+ * in coda, scrive F8 direttamente nella porta seriale e lo spegne (~0,3 ms dopo). Ogni 4 ms non lo si vede mai.
+ * Quindi ci si mette DAVANTI al suo gestore (SetIntVector), come una deviazione: il nostro pezzetto guarda il byte,
+ * conta il colpo, sveglia il lavoratore con Signal() e salta al codice di OctaMED con i suoi registri: OctaMED
+ * non viene toccato e fa esattamente quello che faceva. Si disattiva nelle Preferenze ("Clock di OctaMED").
+ * Sicurezza:
+ *  - ci si aggancia solo se nel vettore c'e' il gestore di OctaMED (firma) e ci si toglie solo se c'e' ancora il nostro;
+ *  - se OctaMED rimette il suo vettore (MIDI spento, uscita) siamo fuori da soli: lo si vede e basta;
+ *  - se il codice di OctaMED sparisce mentre siamo dentro, il pezzetto diventa "fermo": spegne l'interrupt TBE ed esce,
+ *    senza saltare in memoria liberata;
+ *  - il blocco (pezzetto + dati) non si libera mai (~90 byte): nessuno puo' trovarsi a chiamare memoria restituita.
+ * Il pezzetto (68000, scritto a mano; a1 = nostri dati, a0 = chip, a6 = exec, come li da' exec):
+ *      tst.w   20(a1)              ; fermo?
+ *      bne.s   .fermo
+ *      movem.l d0-d1/a0-a1,-(sp)
+ *      movea.l (a1),a0             ; blocco di OctaMED
+ *      tst.b   13(a0)              ; colpo di clock da mandare?
+ *      beq.s   .via
+ *      addq.l  #1,16(a1)           ; colpi
+ *      move.l  12(a1),d0           ; segnale del lavoratore (0 = nessuno)
+ *      beq.s   .via
+ *      movea.l 8(a1),a1            ; task del lavoratore
+ *      jsr     -324(a6)            ; Signal()
+ * .via movem.l (sp)+,d0-d1/a0-a1
+ *      movea.l 4(a1),a5            ; codice di OctaMED
+ *      movea.l (a1),a1             ; dati di OctaMED
+ *      jmp     (a5)
+ * .fermo move.w #$0001,$9c(a0)     ; spegne la richiesta TBE...
+ *      move.w  #$0001,$9a(a0)      ; ...e l'interrupt TBE
+ *      rts
+ * ====================================================================================================== */
+static const UWORD tbe_pezzetto[] = {
+    0x4A69, 0x0014, 0x662A,
+    0x48E7, 0xC0C0, 0x2051, 0x4A28, 0x000D, 0x6712, 0x52A9, 0x0010, 0x2029, 0x000C, 0x6708, 0x2269, 0x0008, 0x4EAE, 0xFEBC,
+    0x4CDF, 0x0303, 0x2A69, 0x0004, 0x2251, 0x4ED5,
+    0x317C, 0x0001, 0x009C, 0x317C, 0x0001, 0x009A, 0x4E75};
+struct TbeDati {                         /* gli scarti li usa il pezzetto: non spostare */
+    APTR med_dati;                       /* +0  */
+    APTR med_codice;                     /* +4  */
+    struct Task *task;                   /* +8  */
+    volatile ULONG segnale;              /* +12 */
+    volatile ULONG colpi;                /* +16 */
+    volatile UWORD fermo;                /* +20 */
+};
+struct TbeBlocco { struct Interrupt in; struct TbeDati d; UWORD codice[sizeof(tbe_pezzetto) / 2]; };
+static struct TbeBlocco *tbe = NULL;     /* del lavoratore; mai liberato (vedi sopra) */
+static struct Interrupt *tbe_prima = NULL;
+static int tbe_su = 0;                   /* 1 = il nostro pezzetto e' nel vettore */
+static ULONG tbe_letti = 0;              /* colpi gia' mandati al Bridge */
+static BYTE tbe_sig = -1;                /* segnale del lavoratore per i colpi */
+
+/* ci si mette davanti al gestore di OctaMED (il controllo e lo scambio dentro Disable) */
+static void tbe_aggancia(UBYTE *codice, UBYTE *dati)
+{
+    struct ExecBase *eb = *(struct ExecBase **)4;
+    if (tbe_su || tbe_sig < 0) return;
+    if (!tbe) {
+        if (!(tbe = (struct TbeBlocco *)AllocMem(sizeof(struct TbeBlocco), MEMF_PUBLIC | MEMF_CLEAR))) return;
+        memcpy(tbe->codice, tbe_pezzetto, sizeof(tbe_pezzetto));
+        CacheClearU();                   /* il pezzetto e' stato scritto come dati: la cache delle istruzioni deve saperlo */
+        tbe->in.is_Node.ln_Type = NT_INTERRUPT; tbe->in.is_Node.ln_Name = (char *)"VSTRack clock di OctaMED";
+        tbe->in.is_Code = (void (*)())tbe->codice; tbe->in.is_Data = &tbe->d;
+    }
+    Disable();
+    if ((UBYTE *)eb->IntVects[0].iv_Code == codice && (UBYTE *)eb->IntVects[0].iv_Data == dati) {
+        tbe->d.med_dati = dati; tbe->d.med_codice = codice; tbe->d.task = FindTask(NULL);
+        tbe->d.segnale = 1UL << tbe_sig; tbe->d.fermo = 0;
+        tbe_letti = tbe->d.colpi;
+        tbe_prima = SetIntVector(0 /* INTB_TBE */, &tbe->in);
+        tbe_su = 1;
+    }
+    Enable();
+}
+
+/* ci si toglie solo se nel vettore c'e' ancora il nostro pezzetto */
+static void tbe_togli(void)
+{
+    struct ExecBase *eb = *(struct ExecBase **)4;
+    if (!tbe) return;
+    Disable();
+    tbe->d.segnale = 0;                  /* nessuno da svegliare, d'ora in poi */
+    if (eb->IntVects[0].iv_Node == (struct Node *)&tbe->in) SetIntVector(0, tbe_prima);
+    tbe_su = 0;
+    Enable();
+}
+
+/* ogni giro del lavoratore: siamo ancora dentro? OctaMED c'e' ancora? */
+static void tbe_controlla(void)
+{
+    struct ExecBase *eb = *(struct ExecBase **)4;
+    int nostro;
+    if (!tbe_su) return;
+    Disable();
+    nostro = eb->IntVects[0].iv_Node == (struct Node *)&tbe->in;
+    Enable();
+    if (!nostro) { tbe->d.segnale = 0; tbe_su = 0; return; }           /* OctaMED ha rimesso il suo: siamo fuori */
+    if (memcmp(tbe->d.med_codice, firma_med, sizeof(firma_med))) {      /* il suo codice non c'e' piu': fermi */
+        tbe->d.fermo = 1; tbe->d.segnale = 0; tbe_su = 0;
+        tbe = NULL;                      /* resta nel vettore, innocuo; il prossimo aggancio usa un blocco nuovo */
+    }
+}
+
+/* i colpi contati dal pezzetto vanno al Bridge come F8, come quelli di CAMD */
+static void tbe_colpi(struct Pacchetto *p)
+{
+    UBYTE f8 = 0xF8;
+    ULONG c;
+    int n;
+    if (!tbe) return;
+    c = tbe->d.colpi;
+    n = (int)(c - tbe_letti);
+    if (n > 24) n = 24;                  /* dopo una pausa lunga del lavoratore non si recupera un temporale */
+    while (n-- > 0) nl_metti(p, &f8, 1);
+    tbe_letti = c;
+}
+
 /* la coda di OctaMED (come leggi_med, che resta per chi la chiamasse ma non e' piu' usata dal ciclo) */
 static void nl_leggi_med(struct Pacchetto *p)
 {
     struct ExecBase *eb = *(struct ExecBase **)4;
     UBYTE *code, *dati, *anello, *scrive, m[3];
+    tbe_controlla();
     Disable();
     code = (UBYTE *)eb->IntVects[0].iv_Code; dati = (UBYTE *)eb->IntVects[0].iv_Data;
+    if (tbe_su) { code = (UBYTE *)tbe->d.med_codice; dati = (UBYTE *)tbe->d.med_dati; }    /* 0.26: davanti c'e' il nostro */
     Enable();
     if (!code || !dati || memcmp(code, firma_med, sizeof(firma_med))) {
         if (med_dati) { med_dati = NULL; nl_cambiato = 1; }
         return;
     }
+    if (med_clock && !tbe_su) tbe_aggancia(code, dati);                  /* 0.26: il clock di OctaMED */
+    else if (!med_clock && tbe_su) tbe_togli();
+    tbe_colpi(p);
     anello = dati - 0x100;
     scrive = *(UBYTE * volatile *)dati;
     if (scrive == dati) scrive = anello;
@@ -2344,6 +2606,7 @@ static void lavoratore_note(void)
     }
     if ((svp = CreateMsgPort()) && (svr = (struct Sveglia *)CreateIORequest(svp, sizeof(struct Sveglia))))
         if (OpenDevice((STRPTR)"timer.device", 0, (struct IORequest *)svr, 0)) { DeleteIORequest((struct IORequest *)svr); svr = NULL; }
+    tbe_sig = AllocSignal(-1);                   /* 0.26: il pezzetto del clock di OctaMED sveglia con questo */
     nl_vivo = 1;
     Signal(nl_padre, SIGBREAKF_CTRL_E);          /* "ci sono" */
     while (!fine) {
@@ -2356,7 +2619,8 @@ static void lavoratore_note(void)
             SetTaskPri(io, PRI_MED);
             nl_cambiato = 1; nl_midi_fatto = 1;
         }
-        w = SIGBREAKF_CTRL_C | SIGBREAKF_CTRL_F | (tp ? 1UL << tp->mp_SigBit : 0) | (midisig >= 0 ? 1UL << midisig : 0);
+        w = SIGBREAKF_CTRL_C | SIGBREAKF_CTRL_F | (tp ? 1UL << tp->mp_SigBit : 0) | (midisig >= 0 ? 1UL << midisig : 0)
+            | (tbe_sig >= 0 ? 1UL << tbe_sig : 0);
         if (svr && nl_med && nl_rete && !volo) {
             svr->io.io_Command = 9 /* TR_ADDREQUEST */; svr->secs = 0; svr->micro = med_dati ? 4000 : 100000;   /* 0.25: OctaMED non c'e': basta cercarlo ogni tanto */
             SendIO((struct IORequest *)svr); volo = 1;
@@ -2372,9 +2636,14 @@ static void lavoratore_note(void)
             }
         nl_leggi_camd(&p);
         if (nl_med && nl_rete) nl_leggi_med(&p);
-        else if (med_dati) { med_dati = NULL; nl_cambiato = 1; }   /* rete giu': al ritorno si riparte da adesso */
+        else {
+            if (tbe_su) tbe_togli();             /* 0.26: niente OctaMED da leggere: niente aggancio */
+            if (med_dati) { med_dati = NULL; nl_cambiato = 1; }    /* rete giu': al ritorno si riparte da adesso */
+        }
         nl_manda(&p);
     }
+    tbe_togli();                                 /* 0.26: prima di sparire, fuori dal vettore */
+    if (tbe_sig >= 0) { FreeSignal(tbe_sig); tbe_sig = -1; }
     chiudi_midi();
     if (volo) { AbortIO((struct IORequest *)svr); WaitIO((struct IORequest *)svr); }
     if (svr) { CloseDevice((struct IORequest *)svr); DeleteIORequest((struct IORequest *)svr); }
@@ -2439,7 +2708,7 @@ static void bpm_metti(int b)
 {
     if (b < 20) b = 20;
     if (b > 300) b = 300;
-    bpm_rid = 1;
+    bpm_rid |= BR_NUM;
     if (b != bpm_rack) { bpm_rack = b; t_bpm_salva = secondi(); }
     manda_tempo(1);                                      /* anche se il numero e' lo stesso: riprende il comando */
     if (tempo_vivo && tempo_arriva && coll == 2) {
@@ -2459,17 +2728,47 @@ static void bpm_tasto(UWORD c)                           /* si sta scrivendo: ci
         if (l && (b < 20 || b > 300)) { DisplayBeep(win->WScreen); bpm_testo[0] = 0; }   /* da 20 a 300: si riscrive */
         else { bpm_scrivo = 0; if (l) bpm_metti(b); }
     }
-    bpm_rid = 1;
+    bpm_rid |= BR_NUM;
+}
+/* 0.26: si sta scrivendo MIDI (0 = Tutti, 1-16), ARNE (4-15) o VOL (0-200) di uno slot: cifre, Canc, Invio, Esc */
+static int val_pezzo(int az) { return az == A_MIDI_N ? PZ_MIDI : az == A_ARNE_N ? PZ_ARNE : PZ_VOL; }
+static void val_lascia(void) { int n = val_slot, q = val_pezzo(val_scrivo); val_scrivo = 0; ridisegna_pezzi(n, q); }
+static void val_tasto(UWORD c)
+{
+    int l = strlen(val_testo), v, n = val_slot, lo, hi;
+    struct Slot *s = &slot[n];
+    if (c >= '0' && c <= '9') { if (l < 3) { val_testo[l] = (char)c; val_testo[l + 1] = 0; } }
+    else if (c == 8 || c == 127) { if (l) val_testo[l - 1] = 0; }
+    else if (c == 27) { val_lascia(); return; }
+    else if (c == 13 || c == 10) {
+        if (!l) { val_lascia(); return; }                /* niente scritto: resta com'era */
+        v = atoi(val_testo);
+        lo = val_scrivo == A_ARNE_N ? 4 : 0;
+        hi = val_scrivo == A_MIDI_N ? 16 : val_scrivo == A_ARNE_N ? 15 : 200;
+        int q = val_pezzo(val_scrivo);
+        if (v < lo || v > hi) { DisplayBeep(win->WScreen); val_testo[0] = 0; ridisegna_pezzi(n, q); return; }   /* fuori misura: si riscrive */
+        if (val_scrivo == A_MIDI_N) s->midi = (UBYTE)v;
+        else if (val_scrivo == A_ARNE_N) s->arne = (UBYTE)v;
+        else s->vol = (UBYTE)v;
+        val_scrivo = 0;
+        s->in_volo++;
+        imposta(n, s->midi, s->arne, s->vol, s->muto);
+        ridisegna_pezzi(n, q);
+        if (q == PZ_VOL) fader_segna_vol(n);
+        return;
+    }
+    ridisegna_pezzi(n, val_pezzo(val_scrivo));
 }
 static void bpm_tempo(int subito)
 {
     if (t_bpm_salva && (subito || secondi() - t_bpm_salva >= 2)) { t_bpm_salva = 0; salva_prefs_zitto(); }
 }
 
-static void clic(int x, int y)
+static void clic(int x, int y, UWORD qual)
 {
-    int i;
-    if (bpm_scrivo) { bpm_scrivo = 0; bpm_rid = 1; }     /* 0.24: clic altrove = numero lasciato com'era */
+    int i, grande = (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT)) != 0;   /* 0.26: Shift = passi grandi */
+    if (bpm_scrivo) { bpm_scrivo = 0; bpm_rid |= BR_NUM; }   /* 0.24: clic altrove = numero lasciato com'era */
+    if (val_scrivo) val_lascia();                        /* 0.26: lo stesso per i numeri degli slot */
     for (i = 0; i < n_zone; i++) {
         struct Zona *z = &zona[i];
         struct Slot *s;
@@ -2488,24 +2787,29 @@ static void clic(int x, int y)
         case A_TASTIERA: apri_tastiera(); return;
         case A_BPM_M:  bpm_metti(bpm_visto() - 1); return;
         case A_BPM_P:  bpm_metti(bpm_visto() + 1); return;
-        case A_BPM_N:  bpm_scrivo = 1; bpm_testo[0] = 0; bpm_rid = 1; return;
-        case A_CLOCK:  tempo_solo_rack = !tempo_solo_rack; manda_tempo(1); t_bpm_salva = secondi(); bpm_rid = 1; return;
+        case A_BPM_N:  bpm_scrivo = 1; bpm_testo[0] = 0; bpm_rid |= BR_NUM; return;
+        case A_CLOCK:  tempo_solo_rack = !tempo_solo_rack; manda_tempo(1); t_bpm_salva = secondi(); bpm_rid |= BR_TUTTO; return;
         case A_TOGLI:  togli(z->n); return;
         case A_GUI:    apri_gui(z->n); return;
-        case A_MUTO:   s->muto = !s->muto; s->in_volo++; imposta(z->n, midi, arne, vol, s->muto); ridisegna_modulo(z->n); fader_segna(z->n); return;
+        case A_MUTO:   s->muto = !s->muto; s->in_volo++; imposta(z->n, midi, arne, vol, s->muto); ridisegna_pezzi(z->n, PZ_MUTO); fader_segna_vol(z->n); return;
         case A_MIDI_M: midi = midi ? midi - 1 : 16; break;
         case A_MIDI_P: midi = midi < 16 ? midi + 1 : 0; break;
         case A_ARNE_M: arne = arne > 4 ? arne - 1 : 15; break;
         case A_ARNE_P: arne = arne < 15 ? arne + 1 : 4; break;
-        case A_VOL_M:  vol = vol >= 5 ? (vol - 1) / 5 * 5 : 0; break;      /* 0.20: passi di 5 (utente 09/12/2026) */
-        case A_VOL_P:  vol = vol <= 195 ? vol / 5 * 5 + 5 : 200; break;     /* da 57: 55 / 60, poi di 5 in 5 */
+        case A_VOL_M:  vol = vol_passo(vol, 0, grande); break;              /* 0.26: di 1; con Shift di 5 (da 57: 55 / 60) */
+        case A_VOL_P:  vol = vol_passo(vol, 1, grande); break;
+        case A_MIDI_N: case A_ARNE_N: case A_VOL_N:
+            val_scrivo = z->azione; val_slot = z->n; val_testo[0] = 0; ridisegna_pezzi(z->n, val_pezzo(z->azione)); return;
         default: return;
         }
-        /* il valore nuovo si vede SUBITO (solo questo modulo); il Mac conferma con "SLOT" */
-        s->midi = midi; s->arne = arne; s->vol = vol; s->in_volo++;
-        imposta(z->n, midi, arne, vol, s->muto);
-        ridisegna_modulo(z->n);
-        fader_segna(z->n);
+        /* il valore nuovo si vede SUBITO (solo il suo riquadro); il Mac conferma con "SLOT" */
+        {
+            int q = (midi != s->midi ? PZ_MIDI : 0) | (arne != s->arne ? PZ_ARNE : 0) | (vol != s->vol ? PZ_VOL : 0);
+            s->midi = midi; s->arne = arne; s->vol = vol; s->in_volo++;
+            imposta(z->n, midi, arne, vol, s->muto);
+            ridisegna_pezzi(z->n, q);
+            if (q & PZ_VOL) fader_segna_vol(z->n);
+        }
         return;
     }
 }
@@ -2598,7 +2902,7 @@ static void scegli_midi(int lib, const char *in)
 }
 
 /* ---- finestra Preferenze (GadTools): Bridge, porta, editor, cartella dei progetti, libreria e ingresso MIDI ---- */
-enum { G_BRIDGE, G_PORTA, G_EDITOR, G_PROGETTI, G_LIB, G_LIB_NOME, G_INGRESSO, G_SERIALE, G_BPM, G_TEMPO_DA, G_RISERVA, G_USCITA, G_AHI_NOME, G_SCHERMO,
+enum { G_BRIDGE, G_PORTA, G_EDITOR, G_PROGETTI, G_LIB, G_LIB_NOME, G_INGRESSO, G_SERIALE, G_MEDCLOCK, G_BPM, G_TEMPO_DA, G_RISERVA, G_USCITA, G_AHI_NOME, G_SCHERMO,
        G_AHI, G_SALVA, G_USA, G_ANNULLA, G_N };                 /* fino a G_SCHERMO: una riga ciascuno, nell'ordine */
 
 static void dillo(const char *t);
@@ -2683,6 +2987,8 @@ static void preferenze(void)
                                      "Lunga ~85 ms (anche col disco)", "Automatica (da ~43 ms, cresce)", NULL};
     static const char *nomi_tempo[] = {"Il clock (OctaMED, DAW) se arriva", "Sempre il BPM del rack", NULL};
     static const char *nomi_usc[] = {"Canali Arne (Vampire V4)", "AHI (qualunque scheda audio)", NULL};
+    static const char *nomi_mclk[] = {"Si', aggancio alla porta seriale", "No, solo le note", NULL};
+    int mclk = med_clock ? 0 : 1;
     static char nome_ahi[100];
     ULONG modo_n = ahi_modo, freq_n = ahi_freq;
     int usc = uscita, tda = tempo_solo_rack;
@@ -2713,6 +3019,8 @@ static void preferenze(void)
           GA_Disabled, lib != LIB_ALTRA, TAG_DONE)
     CAMPO(G_INGRESSO, CYCLE_KIND, "Ingresso MIDI", GTCY_Labels, (ULONG)nomi_in, GTCY_Active, (ULONG)ing, TAG_DONE)
     CAMPO(G_SERIALE, CYCLE_KIND, "Attiva MED", GTCY_Labels, (ULONG)nomi_ser, GTCY_Active, (ULONG)ser, TAG_DONE)
+    CAMPO(G_MEDCLOCK, CYCLE_KIND, "Clock di OctaMED", GTCY_Labels, (ULONG)nomi_mclk, GTCY_Active, (ULONG)mclk,
+          GA_Disabled, ser != 1, TAG_DONE)          /* 0.26: solo senza cavo (col cavo il clock lo legge il Bridge) */
     CAMPO(G_BPM, INTEGER_KIND, "BPM del rack", GTIN_Number, (ULONG)bpm_rack, GTIN_MaxChars, 3, TAG_DONE)
     CAMPO(G_TEMPO_DA, CYCLE_KIND, "Tempo dei plugin", GTCY_Labels, (ULONG)nomi_tempo, GTCY_Active, (ULONG)tda, TAG_DONE)
     CAMPO(G_RISERVA, CYCLE_KIND, "Riserva audio", GTCY_Labels, (ULONG)nomi_ris, GTCY_Active, (ULONG)ris, TAG_DONE)
@@ -2762,7 +3070,8 @@ static void preferenze(void)
                 }
                 else if (gg->GadgetID == G_SCHERMO) scr_p = code;
                 else if (gg->GadgetID == G_INGRESSO) ing = code;
-                else if (gg->GadgetID == G_SERIALE) ser = code;
+                else if (gg->GadgetID == G_SERIALE) { ser = code; GT_SetGadgetAttrs(gad[G_MEDCLOCK], pw, NULL, GA_Disabled, ser != 1, TAG_DONE); }
+                else if (gg->GadgetID == G_MEDCLOCK) mclk = code;
                 else if (gg->GadgetID == G_RISERVA) ris = code;
                 else if (gg->GadgetID == G_TEMPO_DA) tda = code;
                 else if (gg->GadgetID == G_USCITA) {
@@ -2785,6 +3094,8 @@ static void preferenze(void)
                     if (!ip || porta < 1 || porta > 65535) { DisplayBeep(scr); continue; }   /* indirizzo o porta sbagliati */
                     if (bpm < 20 || bpm > 300) { DisplayBeep(scr); continue; }               /* 0.22: BPM fuori misura */
                     if (bpm != bpm_rack || tda != tempo_solo_rack) { bpm_rack = (int)bpm; tempo_solo_rack = tda; manda_tempo(1); }
+                    med_clock = mclk == 0;                 /* 0.26: il lavoratore si aggancia o si toglie al prossimo giro */
+                    if (nl_task) Signal(nl_task, SIGBREAKF_CTRL_F);
                     if (ip != ip_mac || porta != porta_regia) {   /* altro Bridge: ci si ricollega */
                         strcpy(testo_mac, ip_t); ip_mac = ip; porta_regia = (UWORD)porta;
                         stacca(); t_prova = 0;
@@ -2874,11 +3185,12 @@ static int eventi_rack(void)                              /* 1 = chiudere il pro
         ULONG cl = im->Class;
         UWORD code = im->Code;
         int x = im->MouseX - win->BorderLeft, y = im->MouseY - win->BorderTop;
+        UWORD qual = im->Qualifier;
         ReplyMsg((struct Message *)im);
         if (cl == IDCMP_CLOSEWINDOW) { if (!chiudi_dopo_salva && chiedi_chiusura()) fine = 1; }
-        else if (cl == IDCMP_MOUSEBUTTONS && code == SELECTDOWN) clic(x, y);
-        else if (cl == IDCMP_VANILLAKEY) { if (bpm_scrivo) bpm_tasto(code); }
-        else if (cl == IDCMP_INACTIVEWINDOW) { if (bpm_scrivo) { bpm_scrivo = 0; bpm_rid = 1; } }
+        else if (cl == IDCMP_MOUSEBUTTONS && code == SELECTDOWN) clic(x, y, qual);
+        else if (cl == IDCMP_VANILLAKEY) { if (bpm_scrivo) bpm_tasto(code); else if (val_scrivo) val_tasto(code); }
+        else if (cl == IDCMP_INACTIVEWINDOW) { if (bpm_scrivo) { bpm_scrivo = 0; bpm_rid |= BR_NUM; } if (val_scrivo) val_lascia(); }
         else if (cl == IDCMP_MENUPICK) {
             UWORD scelta = code;
             int rifai_menu = 0;
@@ -3077,6 +3389,7 @@ int main(void)
     if (schermo_proprio && !mio_schermo) avvisa("Lo schermo proprio non si apre: il rack e' sul Workbench");
     nl_midi_rifai = 1;                                   /* 0.25: CAMD la apre il lavoratore */
     avvia_lavoratore();
+    avvia_cpu();                                         /* 0.27: il misuratore della CPU */
     apri_sveglia();
     alza_rete();
     fai_menu();
@@ -3097,7 +3410,7 @@ int main(void)
         int led_prima = stato_led();
         FD_ZERO(&rf); FD_ZERO(&wf);
         if (cs >= 0) { if (coll == 1) FD_SET(cs, &wf); else FD_SET(cs, &rf); }
-        if (led_midi_acceso || led_da_rifare || bpm_rid || mixer_in_attesa() || fader_in_attesa() || fad_rid_strisce) { tv.tv_sec = 0; tv.tv_usec = 50000; }      /* LED MIDI accesi: si torna presto a spegnerli */
+        if (led_midi_acceso || led_da_rifare || bpm_rid || cpu_rid || pezzi_in_sospeso() || mixer_in_attesa() || fader_in_attesa() || fad_rid_strisce || fad_rid_vol || fad_rid_muto) { tv.tv_sec = 0; tv.tv_usec = 50000; }      /* LED MIDI accesi: si torna presto a spegnerli */
         else                 { tv.tv_sec = 1; tv.tv_usec = 0; }
         n = WaitSelect(cs >= 0 ? cs + 1 : 0, &rf, &wf, NULL, (void *)&tv, &sigs);
         if (sigs & SIGBREAKF_CTRL_C) break;
@@ -3141,6 +3454,8 @@ int main(void)
             if (bpm_rid) disegna_bpm();
         }
         bpm_tempo(0);
+        cpu_rapporto();                                  /* 0.27: ogni 2 s */
+        if (cpu_rid && !da_ridisegnare) disegna_cpu();
         {   static ULONG t_rete = 0;                       /* Miami riavviato? i task nuovi ripartono bassi */
             if (secondi() - t_rete >= 5) { alza_rete(); aggiorna_canali(); t_rete = secondi(); }
         }
@@ -3149,6 +3464,8 @@ int main(void)
             for (i = 0; i < SLOT_VIS; i++)
                 if ((led_midi_acceso & (1UL << i)) && (LONG)(ora - led_midi_fino[i]) >= 0) disegna_led_midi(i, 0);
         }
+        if (!da_ridisegnare)                              /* 0.26: pezzi dei moduli saltati (schermo bloccato) */
+            for (i = 0; i < SLOT_VIS; i++) if (pezzi_rid[i]) ridisegna_pezzi(i, pezzi_rid[i]);
         if (led_da_rifare && !da_ridisegnare)             /* LED saltati mentre lo schermo era bloccato */
             for (i = 0; i < SLOT_VIS; i++)
                 if (led_da_rifare & (1UL << i)) disegna_led_midi(i, (led_midi_acceso >> i) & 1);
@@ -3169,6 +3486,7 @@ fine:
     chiudi_ahi();
     chiudi_sveglia();
     rimetti_rete();
+    ferma_cpu();
     ferma_lavoratore();                                  /* chiude anche CAMD */
     chiudi_avvisi_shell();
     if (io_proc) io_proc->pr_WindowPtr = wptr_prima;     /* prima di chiudere la finestra */

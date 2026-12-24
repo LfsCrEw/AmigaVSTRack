@@ -140,7 +140,7 @@ static void m_gruppo_testo(int x, int y, int lv, const char *nome, const char *v
 {
     if (nome) scrivi(x + 20, y - 15, P_GRIGIO, nome, 0);
     scrivi_centro(x, y, 18, 18, P_BIANCO, meno);
-    scrivi_centro(x + 20, y, lv, 18, p_val, val);
+    if (val) scrivi_centro(x + 20, y, lv, 18, p_val, val);         /* 0.26: NULL = solo nome e frecce */
     scrivi_centro(x + 22 + lv, y, 18, 18, P_BIANCO, piu);
 }
 
@@ -253,6 +253,43 @@ static void ridisegna_mriga(int i)
     UnlockLayerRom(mwin->WLayer);
 }
 
+/* 0.26: solo i pezzi che cambiano in una riga (stessa regola del rack). Se cambia "riga attiva" (INGRESSO o FX
+ * accendono/spengono la riga: fondo, LED e colori diversi) si rifa' la riga intera, ed e' giusto cosi'. */
+#define MP_IN   1
+#define MP_OUT  2
+#define MP_VOL  4
+#define MP_MUTO 8                        /* tasto MUTE + LED */
+#define MP_FX   16
+static void ridisegna_mpezzi(int i, int quali)
+{
+    struct MixRiga *r = &mix[i];
+    int y = M_TESTA + i * (M_RIGA + M_SPAZIO), on = riga_attiva(i);
+    char v[16];
+    if (!mwin || !mbuf || mix_rid) return;           /* il disegno intero arriva comunque */
+    su_mixer();
+    if (quali & MP_IN)  casella(MX_IN + 20, y + 18, LV_IN, 18);
+    if (quali & MP_OUT) casella(MX_OUT + 20, y + 18, LV_OUT, 18);
+    if (quali & MP_VOL) casella(MX_VOL + 20, y + 18, LV_VOL, 18);
+    if (quali & MP_MUTO) {
+        cerchio(MX_LED, y + 27, 5, !on ? 0x303236 : r->muto ? 0x806010 : 0x20C050, on ? 0xFFFFFF : 0x505257);
+        tasto(MX_MUTO, y + 17, L_MUTO, 20, r->muto);
+    }
+    if (quali & MP_FX) tasto(MX_FX, y + 17, L_FX, 20, r->fx);
+    if (!strato_libero()) { mix_rid = 1; return; }
+    if (quali & MP_IN)  pezzo_copia(MX_IN + 20, y + 18, LV_IN, 18);
+    if (quali & MP_OUT) pezzo_copia(MX_OUT + 20, y + 18, LV_OUT, 18);
+    if (quali & MP_VOL) pezzo_copia(MX_VOL + 20, y + 18, LV_VOL, 18);
+    if (quali & MP_MUTO) { pezzo_copia(MX_LED - 5, y + 22, 11, 11); pezzo_copia(MX_MUTO, y + 17, L_MUTO, 20); }
+    if (quali & MP_FX)  pezzo_copia(MX_FX, y + 17, L_FX, 20);
+    SetDrMd(mwin->RPort, JAM1);
+    if (quali & MP_IN)  { nome_ingresso(r->ingresso, v); scrivi_centro(MX_IN + 20, y + 18, LV_IN, 18, r->ingresso ? P_AMBRA : P_GRIGIO, v); }
+    if (quali & MP_OUT) { sprintf(v, "%d", (int)r->uscita); scrivi_centro(MX_OUT + 20, y + 18, LV_OUT, 18, on ? P_AMBRA : P_GRIGIO, v); }
+    if (quali & MP_VOL) { sprintf(v, "%d%%", (int)r->vol); scrivi_centro(MX_VOL + 20, y + 18, LV_VOL, 18, P_AMBRA, v); }
+    if (quali & MP_MUTO) scrivi_centro(MX_MUTO, y + 17, L_MUTO, 20, r->muto ? P_AMBRA : P_BIANCO, "MUTE");
+    if (quali & MP_FX)  scrivi_centro(MX_FX, y + 17, L_FX, 20, r->fx ? P_VERDE : P_GRIGIO, r->fx ? "FX ON" : "FX OFF");
+    UnlockLayerRom(mwin->WLayer);
+}
+
 static void chiudi_lista(void);
 static void chiudi_mixer(void)
 {
@@ -358,17 +395,17 @@ static void eventi_lista(void)
     }
     if (scelta >= 0 && lista_riga >= 0) {
         struct MixRiga *r = &mix[lista_riga];
-        int n = lista_riga;
+        int n = lista_riga, on = riga_attiva(n);
         if (lista_usc) r->uscita = lista_val[scelta]; else r->ingresso = lista_val[scelta];
         mix_manda_a[n] = 0; manda_mixr(n);            /* una scelta = un cambio, subito */
         chiudi_lista();
-        ridisegna_mriga(n);
+        if (on != riga_attiva(n)) ridisegna_mriga(n); else ridisegna_mpezzi(n, lista_usc ? MP_OUT : MP_IN);   /* 0.26 */
     } else if (scelta == -1) chiudi_lista();
 }
 
-static void clic_mixer(int x, int y)
+static void clic_mixer(int x, int y, int grande)
 {
-    int i;
+    int i, on, q = 0;
     for (i = 0; i < n_mzone; i++) {
         struct Zona *z = &mzona[i];
         struct MixRiga *r;
@@ -382,21 +419,23 @@ static void clic_mixer(int x, int y)
         }
         if (z->n >= RIGHE_MIX) return;
         r = &mix[z->n];
+        on = riga_attiva(z->n);
         switch (z->azione) {
-        case MZ_IN_M:  r->ingresso = (UBYTE)ingresso_dopo(r->ingresso, 0); break;
-        case MZ_IN_P:  r->ingresso = (UBYTE)ingresso_dopo(r->ingresso, 1); break;
-        case MZ_OUT_M: r->uscita = r->uscita > 4 ? r->uscita - 1 : 15; break;
-        case MZ_OUT_P: r->uscita = r->uscita < 15 ? r->uscita + 1 : 4; break;
-        case MZ_VOL_M: r->vol = r->vol >= 5 ? (r->vol - 1) / 5 * 5 : 0; break;      /* passi di 5 */
-        case MZ_VOL_P: r->vol = r->vol <= 195 ? r->vol / 5 * 5 + 5 : 200; break;
-        case MZ_MUTO:  r->muto = !r->muto; break;
-        case MZ_FX:    r->fx = !r->fx; break;
+        case MZ_IN_M:  r->ingresso = (UBYTE)ingresso_dopo(r->ingresso, 0); q = MP_IN; break;
+        case MZ_IN_P:  r->ingresso = (UBYTE)ingresso_dopo(r->ingresso, 1); q = MP_IN; break;
+        case MZ_OUT_M: r->uscita = r->uscita > 4 ? r->uscita - 1 : 15; q = MP_OUT; break;
+        case MZ_OUT_P: r->uscita = r->uscita < 15 ? r->uscita + 1 : 4; q = MP_OUT; break;
+        case MZ_VOL_M: r->vol = (UBYTE)vol_passo(r->vol, 0, grande); q = MP_VOL; break;   /* 0.26: di 1, Shift di 5 */
+        case MZ_VOL_P: r->vol = (UBYTE)vol_passo(r->vol, 1, grande); q = MP_VOL; break;
+        case MZ_MUTO:  r->muto = !r->muto; q = MP_MUTO; break;
+        case MZ_FX:    r->fx = !r->fx; q = MP_FX; break;
         default: return;
         }
         if (z->azione == MZ_IN_M || z->azione == MZ_IN_P || z->azione == MZ_OUT_M || z->azione == MZ_OUT_P)
             mix_manda_a[z->n] = (millis() + 600) | 1;
         else { mix_manda_a[z->n] = 0; manda_mixr(z->n); }
-        ridisegna_mriga(z->n);
+        if (on != riga_attiva(z->n)) ridisegna_mriga(z->n);     /* riga accesa/spenta: cambia tutta */
+        else ridisegna_mpezzi(z->n, q);                       /* 0.26: altrimenti solo il pezzo */
         return;
     }
 }
@@ -410,9 +449,11 @@ static void eventi_mixer(void)
         ULONG cl = im->Class;
         UWORD code = im->Code;
         int x = im->MouseX - mwin->BorderLeft, y = im->MouseY - mwin->BorderTop;
+        UWORD im_qual = im->Qualifier;
         ReplyMsg((struct Message *)im);
         if (cl == IDCMP_CLOSEWINDOW) chiudi = 1;
-        else if (cl == IDCMP_MOUSEBUTTONS && code == SELECTDOWN) clic_mixer(x, y);
+        else if (cl == IDCMP_MOUSEBUTTONS && code == SELECTDOWN)
+            clic_mixer(x, y, (im_qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT)) != 0);
         else if (cl == IDCMP_REFRESHWINDOW) { BeginRefresh(mwin); EndRefresh(mwin, TRUE); mix_rid = 1; }
     }
     if (chiudi) chiudi_mixer();

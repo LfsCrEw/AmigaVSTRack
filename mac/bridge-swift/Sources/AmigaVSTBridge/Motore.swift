@@ -81,6 +81,20 @@ final class Canale {
     // 0.7: gli ultimi 64 pacchetti mandati, per rimandare quelli che la rete perde ("RIMA" da RackA1 0.7)
     var mandati = [[UInt8]](repeating: [UInt8](repeating: 0, count: 8 + BLOCCO * 4), count: 64)
     var mandatiSeq = [Int](repeating: -1, count: 64)
+    var mandatiLen = [Int](repeating: 8 + BLOCCO * 4, count: 64)
+    // 1.0z (24/12/2026): RackA1 0.9 dice nel FILL che capisce il SILENZIO CORTO: un blocco di zeri parte in 8 byte invece
+    // di 1032. Tre canali zitti erano ~564 KB/s di zeri e l'Amiga stava al 98% senza suonare niente.
+    var silenzioCorto = false
+    // 1.0z: RackA1 0.10 (capacita' bit 1) capisce "N blocchi di silenzio" in un pacchetto da 10 byte e manda FILL RADI
+    // (ogni 2-4 blocchi): conta il numero dei pacchetti, non i byte (v4net al 51% con soli pacchetti da 8 byte)
+    var multi = false
+    var ultimoZitto = true                          // l'ultimo blocco mandato era silenzio
+    // FILL radi: in silenzio arrivano ogni 4 blocchi e la coda scende di 4 prima di riempirsi (prima di 1). Un fermo
+    // dell'Amiga di 39 ms ogni minuto (24/12/2026, sempre al secondo :34) faceva un buco: in silenzio 2 blocchi in piu'.
+    // Suonando no: li' i FILL vengono ogni 2 blocchi e il ritardo delle note non deve crescere.
+    var extra: Int { multi && ultimoZitto ? 2 : 0 }
+    var attesaPrimo = 0, attesaN = 0                // silenzi tenuti da parte per il prossimo pacchetto multiplo
+    var corto = [UInt8](repeating: 0, count: 10)
     init(_ numero: Int, dest: sockaddr_in) throws {
         self.numero = numero; self.dest = dest
         u = try UDP()
@@ -219,11 +233,13 @@ final class Motore: @unchecked Sendable {
         lockStato.lock()
         var d = diag[c.numero] ?? Diagnosi()
         if pausa > d.pausaMax { d.pausaMax = pausa }
-        if pausa > 25 { d.pauseLunghe += 1 }
+        if pausa > (c.multi ? 35 : 25) { d.pauseLunghe += 1 }         // FILL radi: 4 blocchi = 21 ms sono normali
         if coda < d.codaMin { d.codaMin = coda }
         if n >= 24 { d.persi = u32be(p, 16); d.pieni = u32be(p, 20) }      // RackA1 0.7
         if n >= 28 { d.recuperati = u32be(p, 24) }
         if n >= 40 { let v = [u32be(p, 28), u32be(p, 32), u32be(p, 36)]; d.a1 = d.a1.map { zip($0, v).map { max($0, $1) } } ?? v }
+        if n >= 44 && !c.multi && u32be(p, 40) & 2 != 0 { c.multi = true; log("canale \(c.numero == 0 ? "AHI" : "Arne \(c.numero)"): RackA1 0.10, silenzio a pacchetti multipli e FILL radi") }
+        if n >= 44 && !c.silenzioCorto && u32be(p, 40) & 1 != 0 { c.silenzioCorto = true; log("canale \(c.numero == 0 ? "AHI" : "Arne \(c.numero)"): RackA1 0.9, il silenzio parte corto (8 byte)") }
         diag[c.numero] = d
         lockStato.unlock()
         c.prev.fill(suonati: u32be(p, 12), buchi: buchiTot, ora)
@@ -239,7 +255,7 @@ final class Motore: @unchecked Sendable {
         c.ultimoFill = ora; c.fillVero = ora
         var inVolo = (c.seq - ultimo) & 0xFFFF
         if inVolo > 1000 { inVolo = 0 }
-        let serve = sv.obiettivo - coda - inVolo
+        let serve = sv.obiettivo + c.extra - coda - inVolo
         if serve > 0 { manda(c, serve, zitto: false) }
     }
 
@@ -247,10 +263,10 @@ final class Motore: @unchecked Sendable {
     /// Solo canali Arne (AHI prende il suono a pezzi suoi) gia' in corsa.
     private func prevedi(_ c: Canale, _ ora: Double) {
         let ritardo = ora - c.fillVero
-        guard c.numero != 0, !c.parcheggiato, c.buchiBase != nil, ritardo > 0.012, ritardo < 0.4 else { return }
+        guard c.numero != 0, !c.parcheggiato, c.buchiBase != nil, ritardo > (c.multi ? 0.030 : 0.012), ritardo < 0.4 else { return }
         let inVolo = (c.seq - c.ultimoSeq) & 0xFFFF
         guard inVolo < 1000 else { return }
-        let serve = sv.obiettivo - max(0, c.stCoda + inVolo - c.prev.finiti(ora))
+        let serve = sv.obiettivo + c.extra - max(0, c.stCoda + inVolo - c.prev.finiti(ora))
         guard serve > 0 else { return }
         let fatti = manda(c, serve, zitto: false)
         lockStato.lock(); diag[c.numero, default: Diagnosi()].previsti += fatti; lockStato.unlock()
@@ -262,7 +278,8 @@ final class Motore: @unchecked Sendable {
         for i in 0..<min(quanti, 16) {
             let q = (primo + i) & 0xFFFF, k = q & 63
             guard c.mandatiSeq[k] == q else { continue }
-            c.mandati[k].withUnsafeBytes { c.u.manda($0, a: c.dest) }
+            let l = c.mandatiLen[k]
+            c.mandati[k].withUnsafeBytes { c.u.manda(UnsafeRawBufferPointer(rebasing: $0[0..<l]), a: c.dest) }
             fatti += 1
         }
         lockStato.lock(); diag[c.numero, default: Diagnosi()].rimandati += fatti; lockStato.unlock()
@@ -277,6 +294,7 @@ final class Motore: @unchecked Sendable {
     /// blocchi davvero mandati (meno di n se il giro e' gia' durato abbastanza: il resto lo chiede il prossimo FILL)
     @discardableResult
     private func manda(_ c: Canale, _ n: Int, zitto: Bool) -> Int {
+        defer { svuota(c) }                         // i silenzi tenuti da parte partono prima di tornare
         for giro in 0..<max(0, n) {
             var x: [Float]? = nil
             if !zitto {
@@ -303,13 +321,35 @@ final class Motore: @unchecked Sendable {
             }
             picco = max(picco, piccoVero)
             if picco > c.stPicco { c.stPicco = picco }
+            let lung = c.silenzioCorto && picco == 0 ? 8 : c.pacchetto.count      // 1.0z: silenzio = solo l'intestazione
             let k = c.seq & 63
-            c.mandati[k].withUnsafeMutableBytes { d in c.pacchetto.withUnsafeBytes { s in d.copyMemory(from: s) } }
-            c.mandatiSeq[k] = c.seq
-            c.pacchetto.withUnsafeBytes { c.u.manda($0, a: c.dest) }
+            c.mandati[k].withUnsafeMutableBytes { d in c.pacchetto.withUnsafeBytes { s in d.copyMemory(from: UnsafeRawBufferPointer(rebasing: s[0..<lung])) } }
+            c.mandatiSeq[k] = c.seq; c.mandatiLen[k] = lung
+            c.ultimoZitto = lung == 8
+            if lung == 8 && c.multi {               // 1.0z: silenzio tenuto da parte, parte insieme agli altri
+                if c.attesaN == 0 { c.attesaPrimo = c.seq }
+                c.attesaN += 1
+                if c.attesaN >= 16 { svuota(c) }
+            } else {
+                svuota(c)                           // prima i silenzi gia' in fila: l'ordine dei numeri resta giusto
+                c.pacchetto.withUnsafeBytes { c.u.manda(UnsafeRawBufferPointer(rebasing: $0[0..<lung]), a: c.dest) }
+            }
             c.stBlocchi += 1
         }
         return max(0, n)
+    }
+
+    /// I silenzi tenuti da parte: uno solo = 8 byte come in 0.9, piu' d'uno = "ARNE" seq frame quanti (10 byte).
+    /// Ognuno resta anche fra i "mandati" da 8 byte: se la rete perde il multiplo, RIMA li rimanda uno per uno.
+    private func svuota(_ c: Canale) {
+        guard c.attesaN > 0 else { return }
+        c.corto[0] = 0x41; c.corto[1] = 0x52; c.corto[2] = 0x4E; c.corto[3] = 0x45
+        c.corto[4] = UInt8(c.attesaPrimo >> 8); c.corto[5] = UInt8(c.attesaPrimo & 255)
+        c.corto[6] = UInt8(BLOCCO >> 8); c.corto[7] = UInt8(BLOCCO & 255)
+        c.corto[8] = 0; c.corto[9] = UInt8(c.attesaN)
+        let l = c.attesaN == 1 ? 8 : 10
+        c.corto.withUnsafeBytes { c.u.manda(UnsafeRawBufferPointer(rebasing: $0[0..<l]), a: c.dest) }
+        c.attesaN = 0
     }
 
     /// Limitatore per canale: sotto -1 dB non tocca niente. Sopra, il guadagno scende (in 64 campioni, senza scatto)
@@ -372,13 +412,39 @@ final class Motore: @unchecked Sendable {
     }
 
     // ---------------------------------------------------------------- un blocco per tutti
-    /// Inizio del blocco nuovo e anticipo da dare alle note. L'anticipo segue il MASSIMO recente (cala piano, 2 ms al
-    /// secondo): una nota non trova mai il suo blocco gia' preparato. Dopo una pausa lunga si riallinea subito.
+    // ANTICIPO DELLE NOTE (1.0z, 24/12/2026). Ogni nota suona a "arrivo + anticipo" nel tempo del flusso. L'anticipo deve
+    // stare sopra a quanto il flusso e' avanti rispetto all'orologio del Mac ("avanti"), se no la nota trova il suo blocco
+    // gia' fatto. Prima: saliva subito e scendeva di 2 ms al secondo. Ma ogni FERMO dell'Amiga (buco: finestra trascinata,
+    // Miami pieno) ferma il flusso mentre l'orologio corre: "avanti" cala di quanto e' durato il fermo e TUTTE le note
+    // da li' in poi suonavano in ritardo di quel tanto, per minuti (250 ms = 2 minuti per riprenderli). Fermo dopo fermo:
+    // il "mezzo secondo" dell'utente, anche senza FX. Ora: si segue il MASSIMO degli ultimi 2 s (copre i blocchi fatti a
+    // raffica), scendendo verso di lui di 50 ms al secondo: un fermo si riassorbe in pochi secondi, senza scatti.
+    private var storiaAvanti: [Double] = []          // "avanti" degli ultimi ~2 s, un valore per blocco
+    private var iStoria = 0
+    private var tLogAnticipo = 0.0, eccessoDetto = 0.0
     private func orologio(_ freq: Double) -> (Double, Double) {
         let inizio = Double(pos) / freq
-        let avanti = inizio - adesso()
-        if let a = anticipo, avanti <= a, avanti >= a - 0.25 { anticipo = a - 0.002 * Double(BLOCCO) / freq }
-        else { anticipo = avanti }
+        let ora = adesso()
+        let avanti = inizio - ora
+        let nStoria = Int(2.0 * freq / Double(BLOCCO))
+        if storiaAvanti.count < nStoria { storiaAvanti.append(avanti) } else { storiaAvanti[iStoria] = avanti; iStoria = (iStoria + 1) % nStoria }
+        let massimo = storiaAvanti.max() ?? avanti
+        if let a = anticipo, avanti <= a, avanti >= a - 0.25 {
+            let giu = 0.050 * Double(BLOCCO) / freq              // 50 ms per secondo di flusso
+            anticipo = a > massimo ? max(massimo, a - giu) : a
+        } else {                                                // nota in pericolo, o fermo lunghissimo: subito
+            anticipo = avanti
+            // fermo lunghissimo (avanti crollato): la storia di prima non vale piu' (24/12: "note: -3412 ms" nel registro)
+            if avanti < massimo - 0.25 { storiaAvanti = [avanti]; iStoria = 0 }
+        }
+        // nel registro: quanto le note aspettano piu' del necessario (il massimo recente), solo quando cambia davvero
+        let eccesso = max(0, (anticipo! - (storiaAvanti.max() ?? avanti)) * 1000)
+        if abs(eccesso - eccessoDetto) >= 20 && ora - tLogAnticipo >= 2 {
+            log(String(format: "note: %.0f ms di ritardo in piu' dopo un fermo dell'Amiga, si riassorbe da solo", eccesso))
+            eccessoDetto = eccesso; tLogAnticipo = ora
+        } else if eccessoDetto >= 20 && eccesso < 5 {
+            log("note: ritardo riassorbito, di nuovo a tempo"); eccessoDetto = 0; tLogAnticipo = ora
+        }
         pos += BLOCCO
         return (inizio, anticipo!)
     }
@@ -425,6 +491,7 @@ final class Motore: @unchecked Sendable {
     // la piu' lenta meno la sua. Il prezzo: tutto il VST e' indietro di quel tanto rispetto ai sample di OctaMED.
     private var ritS: [Int: Ritardo] = [:], ritD: [Int: Ritardo] = [:], ritR: [Int: Ritardo] = [:]
     private(set) var compensazione = 0               // campioni di ritardo aggiunti al secco (per il log)
+    private let misura = MisuraFX()                  // 1.0z: ritardo VERO degli effetti (entra contro esce), nel registro
     @inline(__always) private func ritarda(_ tab: inout [Int: Ritardo], _ k: Int, _ x: [Float], _ d: Int) -> [Float] {
         if tab[k] == nil { if !sv.compensa { return x }; tab[k] = Ritardo() }   // subito: la storia serve quando il ritardo cresce
         return tab[k]!.passa(x, d)
@@ -466,6 +533,8 @@ final class Motore: @unchecked Sendable {
                 if rg.zitto != 0 { zitti.insert(rg.ingresso) }
             }
         }
+        let entrati = buf                            // 1.0z: per la misura del ritardo vero (copia solo alla scrittura)
+        var lavorate = Set<Int>()
         for p in 0..<POSTI {
             var lavori: [(Slot, AudioGridder, [(Int, [UInt8])], [Float]?)] = []
             // 13/12/2026: una riga in MUTE (o volume 0), finita la discesa del volume, non fa piu' lavorare i suoi
@@ -473,7 +542,7 @@ final class Motore: @unchecked Sendable {
             for (i, x) in buf where f.righe[i].fx != 0 && !((f.righe[i].muto != 0 || f.righe[i].volume == 0) && (guadRiga[i] ?? 1) == 0) { if let e = f.effetti[EFF_BASE + i * POSTI + p] { lavori.append((e.0, e.1, [], x)) } }
             if lavori.isEmpty { continue }
             let rr = giro(lavori)
-            for (s, _, _, _) in lavori { if let y = rr[s.n] { buf[(s.n - EFF_BASE) / POSTI] = y } }
+            for (s, _, _, _) in lavori { if let y = rr[s.n] { buf[(s.n - EFF_BASE) / POSTI] = y; lavorate.insert((s.n - EFF_BASE) / POSTI) } }
         }
         // ritardo di ogni riga accesa = somma degli effetti che lavorano (FX OFF = 0); la piu' lenta comanda
         var latR: [Int: Int] = [:]
@@ -484,6 +553,15 @@ final class Motore: @unchecked Sendable {
             latR[i] = comp ? l : 0
         }
         let latMax = latR.values.max() ?? 0
+        for i in 0..<RIGHE {                         // 1.0z: misura (solo le righe i cui effetti hanno lavorato)
+            if lavorate.contains(i), let x = entrati[i], let y = buf[i] {
+                misura.metti(i, entra: x, esce: y)
+                let nomi = (0..<POSTI).compactMap { f.effetti[EFF_BASE + i * POSTI + $0]?.0.nome }.joined(separator: " + ")
+                var dich = 0
+                for p in 0..<POSTI { if let e = f.effetti[EFF_BASE + i * POSTI + p] { dich += e.1.latenzaOra } }
+                misura.forse(i, adesso: t0, dichiarati: dich, freq: f.freq, nome: nomi) { log($0) }
+            } else { misura.dimentica(i) }
+        }
         if latMax != compensazione {
             log(latMax > 0 ? "compensazione: tutto il VST ritardato di \(latMax * 1000 / Int(f.freq)) ms per stare insieme all'effetto piu' lento"
                            : "compensazione: nessun effetto in ritardo, VST senza ritardo aggiunto")

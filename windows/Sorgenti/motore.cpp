@@ -114,12 +114,22 @@ void Motore::fill(Canale &c, const uint8_t *p, int n, double ora) {
         std::lock_guard<std::mutex> g(lkStato);
         auto &d = diag[c.numero];
         d.pausaMax = std::max(d.pausaMax, pausa);
-        if (pausa > 25) d.pauseLunghe++;
+        if (pausa > (c.multi ? 35 : 25)) d.pauseLunghe++;        // W8: FILL radi, 4 blocchi = 21 ms sono normali
         d.codaMin = std::min(d.codaMin, coda);
         if (n >= 24) { d.haPersi = true; d.persi = u32be(p + 16); d.pieni = u32be(p + 20); }
         if (n >= 28) { d.haRecuperati = true; d.recuperati = u32be(p + 24); }
         if (n >= 40) for (size_t k = 0; k < 3; k++) { uint32_t v = u32be(p + 28 + 4 * k); d.a1[k] = d.haA1 ? std::max(d.a1[k], v) : v; }
         if (n >= 40) d.haA1 = true;
+    }
+    // W7 (24/12/2026): RackA1 0.9 capisce il SILENZIO CORTO (8 byte invece di 1032): tre canali zitti erano ~564 KB/s di
+    // zeri e l'Amiga stava al 98% senza suonare niente
+    if (n >= 44 && !c.multi && (u32be(p + 40) & 2)) {
+        c.multi = true;
+        scriviLog(fmt(T("%s: RackA1 0.10, silenzio a pacchetti multipli e FILL radi", "%s: RackA1 0.10, multi-block silence and sparse FILLs"), nomeCanale(c.numero).c_str()));
+    }
+    if (n >= 44 && !c.silenzioCorto && (u32be(p + 40) & 1)) {
+        c.silenzioCorto = true;
+        scriviLog(fmt(T("%s: RackA1 0.9, il silenzio parte corto (8 byte)", "%s: RackA1 0.9, silence goes short (8 bytes)"), nomeCanale(c.numero).c_str()));
     }
     c.prev.fill(u32be(p + 12), buchiTot, ora);
     c.ultimoSeq = ultimo;
@@ -135,16 +145,16 @@ void Motore::fill(Canale &c, const uint8_t *p, int n, double ora) {
     }
     int inVolo = (c.seq - ultimo) & 0xFFFF;
     if (inVolo > 1000) inVolo = 0;
-    manda(c, obiettivo - coda - inVolo, false);
+    manda(c, obiettivo + c.extra() - coda - inVolo, false);       // W8: +2 in silenzio con FILL radi
 }
 /// Il FILL non arriva da piu' di 12 ms (di norma ogni 5,3): si continua al passo di Arne, al massimo per 0,4 s. Solo
 /// canali Arne (AHI prende il suono a pezzi suoi) gia' in corsa.
 void Motore::prevedi(Canale &c, double ora) {
     double ritardo = ora - c.fillVero;
-    if (c.numero == 0 || c.parcheggiato || !c.contaBuchi || ritardo <= 0.012 || ritardo >= 0.4) return;
+    if (c.numero == 0 || c.parcheggiato || !c.contaBuchi || ritardo <= (c.multi ? 0.030 : 0.012) || ritardo >= 0.4) return;
     int inVolo = (c.seq - c.ultimoSeq) & 0xFFFF;
     if (inVolo >= 1000) return;
-    int serve = sv.obiettivo - std::max(0, c.stCoda + inVolo - c.prev.finiti(ora));
+    int serve = sv.obiettivo + c.extra() - std::max(0, c.stCoda + inVolo - c.prev.finiti(ora));
     if (serve <= 0) return;
     int fatti = manda(c, serve, false);
     std::lock_guard<std::mutex> g(lkStato); diag[c.numero].previsti += fatti;
@@ -156,12 +166,28 @@ void Motore::rimanda(Canale &c, int primo, int quanti) {
         int q = (primo + i) & 0xFFFF;
         size_t k = (size_t)q & 63;
         if (c.mandatiSeq[k] != q) continue;
-        c.u.manda(c.mandati[k].data(), Canale::LUNGO, c.dest);
+        c.u.manda(c.mandati[k].data(), c.mandatiLen[k] ? c.mandatiLen[k] : Canale::LUNGO, c.dest);
         fatti++;
     }
     std::lock_guard<std::mutex> g(lkStato); diag[c.numero].rimandati += fatti;
 }
+/// W8: i silenzi tenuti da parte. Uno solo = 8 byte (come W7), piu' d'uno = "ARNE" seq frame quanti (10 byte).
+/// Ognuno resta anche fra i "mandati" da 8 byte: se la rete perde il multiplo, RIMA li rimanda uno per uno.
+void Motore::svuota(Canale &c) {
+    if (c.attesaN <= 0) return;
+    uint8_t p[10];
+    memcpy(p, "ARNE", 4);
+    p[4] = (uint8_t)(c.attesaPrimo >> 8); p[5] = (uint8_t)c.attesaPrimo; p[6] = (uint8_t)(BLOCCO >> 8); p[7] = (uint8_t)(BLOCCO & 255);
+    p[8] = 0; p[9] = (uint8_t)c.attesaN;
+    c.u.manda(p, c.attesaN == 1 ? 8 : 10, c.dest);
+    c.attesaN = 0;
+}
 int Motore::manda(Canale &c, int n, bool zitto) {
+    int fatti = mandaGiri(c, n, zitto);
+    svuota(c);                                      // i silenzi tenuti da parte partono prima di tornare
+    return fatti;
+}
+int Motore::mandaGiri(Canale &c, int n, bool zitto) {
     int giro = 0;
     for (; giro < n; giro++) {
         Stereo x; bool suono = false; int picco = 0;
@@ -190,7 +216,15 @@ int Motore::manda(Canale &c, int n, bool zitto) {
         } else std::fill(p.begin() + 8, p.end(), (uint8_t)0);
         c.stPicco = std::max(c.stPicco, picco);
         c.mandatiSeq[k] = c.seq;
-        c.u.manda(p.data(), p.size(), c.dest);
+        c.mandatiLen[k] = c.silenzioCorto && picco == 0 ? 8 : p.size();     // W7: silenzio = solo l'intestazione
+        c.ultimoZitto = c.mandatiLen[k] == 8;
+        if (c.mandatiLen[k] == 8 && c.multi) {      // W8: silenzio tenuto da parte, parte insieme agli altri
+            if (c.attesaN == 0) c.attesaPrimo = c.seq;
+            if (++c.attesaN >= 16) svuota(c);
+        } else {
+            svuota(c);                              // prima i silenzi gia' in fila: l'ordine dei numeri resta giusto
+            c.u.manda(p.data(), c.mandatiLen[k], c.dest);
+        }
     }
     return giro;
 }
@@ -255,14 +289,35 @@ void Motore::sincronizza() {
 }
 
 // ---------------------------------------------------------------- un blocco per tutti
-/// Inizio del blocco e anticipo da dare alle note: segue il MASSIMO recente (cala piano, 2 ms al secondo), cosi' una nota
-/// non trova mai il suo blocco gia' preparato. Dopo una pausa lunga si riallinea subito.
+/// Inizio del blocco e anticipo da dare alle note (W7, 24/12/2026, come il Bridge Mac 1.0z): segue il MASSIMO degli
+/// ultimi 2 s scendendo verso di lui di 50 ms al secondo. Prima scendeva di 2 ms al secondo: ogni fermo dell'Amiga
+/// (buco) fermava il flusso mentre l'orologio correva, e le note restavano in ritardo di quel tanto per minuti.
 void Motore::orologio(double freq, double &inizio, double &ant) {
     inizio = (double)pos / freq;
-    double avanti = inizio - adesso();
-    if (haAnticipo && avanti <= anticipo && avanti >= anticipo - 0.25) anticipo -= 0.002 * BLOCCO / freq;
-    else anticipo = avanti;
+    double ora = adesso();
+    double avanti = inizio - ora;
+    size_t nStoria = (size_t)(2.0 * freq / BLOCCO);
+    if (storiaAvanti.size() < nStoria) storiaAvanti.push_back(avanti);
+    else { storiaAvanti[iStoria] = avanti; iStoria = (iStoria + 1) % nStoria; }
+    double massimo = *std::max_element(storiaAvanti.begin(), storiaAvanti.end());
+    if (haAnticipo && avanti <= anticipo && avanti >= anticipo - 0.25) {
+        double giu = 0.050 * BLOCCO / freq;               // 50 ms per secondo di flusso
+        if (anticipo > massimo) anticipo = std::max(massimo, anticipo - giu);
+    } else {                                              // nota in pericolo, o fermo lunghissimo: subito
+        anticipo = avanti;
+        // fermo lunghissimo (avanti crollato): la storia di prima non vale piu' (24/12: "note: -3412 ms" nel registro)
+        if (avanti < massimo - 0.25) { storiaAvanti.assign(1, avanti); iStoria = 0; massimo = avanti; }
+    }
     haAnticipo = true;
+    double eccesso = std::max(0.0, (anticipo - massimo) * 1000);
+    if (std::fabs(eccesso - eccessoDetto) >= 20 && ora - tLogAnticipo >= 2) {
+        scriviLog(fmt(T("note: %.0f ms di ritardo in piu' dopo un fermo dell'Amiga, si riassorbe da solo",
+                        "notes: %.0f ms extra delay after an Amiga stall, recovering by itself"), eccesso));
+        eccessoDetto = eccesso; tLogAnticipo = ora;
+    } else if (eccessoDetto >= 20 && eccesso < 5) {
+        scriviLog(T("note: ritardo riassorbito, di nuovo a tempo", "notes: delay recovered, back in time"));
+        eccessoDetto = 0; tLogAnticipo = ora;
+    }
     pos += BLOCCO;
     ant = anticipo;
 }

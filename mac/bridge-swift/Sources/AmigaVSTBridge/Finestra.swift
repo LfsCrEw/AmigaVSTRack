@@ -15,6 +15,12 @@
 //   Mac -> Amiga  "QFIN" = fine di un'immagine: l'Amiga compone i RECT nella sua copia e disegna TUTTO insieme qui
 //                 (uno vuoto appena collegati: cosi' anche la prima immagine compare intera, non a blocchi)
 //   RECT tipo 2 = LZ4 di (nuovo XOR vecchio): i pixel uguali sono zeri, LZ4 li schiaccia (manopola girata = pochi byte)
+// 24/12/2026 (RackFinestra 0.11; l'utente: cambio preset "quasi 4 secondi di ritardo, e troppo"): IMMAGINI PIU' LEGGERE
+//   Amiga -> Mac  "CAPA" u8 bit, u8 voluto: bit1 = sa RGB565, bit2 = sa 8 bit con tavolozza;
+//                 voluto 0 = scegli tu (8 bit), 1 = 24 bit, 2 = 16 bit, 3 = 8 bit (dalle Preferenze del rack)
+//   Mac -> Amiga  RECT: il byte 9 (prima sempre 0) dice il formato dei dati: 0 RGB24, 1 RGB565 big endian, 2 indici
+//                 "PALE" u16 n + n x (R,G,B): la tavolozza degli indici, mandata prima di ogni immagine intera in 8 bit
+//                 Il delta XOR (tipo 2) e' fatto sui dati nel loro formato: l'Amiga tiene la sua copia in quel formato.
 import Foundation
 import AppKit
 import ScreenCaptureKit
@@ -46,6 +52,11 @@ final class FinestraAmiga: NSObject, SCStreamOutput, @unchecked Sendable {
     /// 12/12/2026: tetto che tiene conto dell'audio (byte/s, 0 = nessun tetto in piu'). Il tetto fisso da solo (700 KB/s)
     /// con un plugin animato (Volcano 3: ~480 KB/s) + 188 KB/s di audio superava la rete della V4: tutto fermo.
     var tettoOra: () -> Double = { 0 }
+    /// 24/12/2026: lo stesso tetto ma senza il freno "Amiga carica": vale per 1,5 s dopo un clic, un tasto o la rotella
+    /// sulla finestra dell'Amiga (l'utente: un cambio di preset deve vedersi subito sull'Amiga).
+    var tettoPieno: () -> Double = { 0 }
+    private var tTocco = 0.0
+    private var perche = "collegato"                   // per il log: perche' parte un'immagine intera
     var chiusaDaAmiga: () -> Void = {}
 
     private var s: TCP?
@@ -71,6 +82,8 @@ final class FinestraAmiga: NSObject, SCStreamOutput, @unchecked Sendable {
     private var tMossa = 0.0, ultimaPos: CGRect?    // l'ultima volta che la finestra si e' mossa sul Mac
     private var barra = 0
     private var capa = 0                               // dall'Amiga ("CAPA"): 1 = RackFinestra sa il delta XOR
+    private var voluto = 0                             // dall'Amiga ("CAPA" byte 2): formato scelto nelle Preferenze
+    private var tavolozza: Tavolozza?, errTav = 0, tTav = 0.0
     private var clic: ClicDiretto?
     private let coda = DispatchQueue(label: "cattura", qos: .userInteractive)
     // conti per il log e la finestrella
@@ -164,18 +177,29 @@ final class FinestraAmiga: NSObject, SCStreamOutput, @unchecked Sendable {
     // ---------------------------------------------------------------- foto nostra della sola finestra
     private func avviaCattura(_ mw: Int, _ mh: Int) {
         defer { lock.lock(); catturaInCorso = false; lock.unlock() }
-        let fatto = DispatchSemaphore(value: 0)
-        var contenuto: SCShareableContent?, errore: Error?
-        SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: false) { c, e in contenuto = c; errore = e; fatto.signal() }
-        guard fatto.wait(timeout: .now() + 5) == .success, let c = contenuto else {
-            log("cattura: ScreenCaptureKit non risponde (\(errore.map { "\($0)" } ?? "tempo scaduto")) -> immagini di AudioGridder")
-            sorgente = "ag"; return
+        // 24/12/2026 (Minimonsta2 "la prima volta si apre solo una porzione"): la finestra del plugin appena chiesto
+        // puo' comparire dopo un attimo; intanto c'era ancora quella del plugin di prima (Pigments) e si fotografava
+        // quella. Ora si aspetta fino a 3 s la finestra col NOME del plugin; solo dopo si prende la piu' simile.
+        var c: SCShareableContent! = nil
+        var cand: [SCWindow] = [], uguali: [SCWindow] = []
+        for prova in 0..<15 {
+            let fatto = DispatchSemaphore(value: 0)
+            var contenuto: SCShareableContent?, errore: Error?
+            SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: false) { c, e in contenuto = c; errore = e; fatto.signal() }
+            guard fatto.wait(timeout: .now() + 5) == .success, let cc = contenuto else {
+                log("cattura: ScreenCaptureKit non risponde (\(errore.map { "\($0)" } ?? "tempo scaduto")) -> immagini di AudioGridder")
+                sorgente = "ag"; return
+            }
+            c = cc
+            cand = cc.windows.filter {
+                ($0.owningApplication?.applicationName ?? "").contains("AudioGridderServer") && $0.title != "AudioGridderServer"
+                    && $0.frame.width >= 50 && $0.frame.height >= 50
+            }
+            uguali = cand.filter { $0.title == titolo }
+            if !uguali.isEmpty || titolo.isEmpty || finito { break }
+            if prova == 14 { log("cattura: nessuna finestra chiamata '\(titolo)' dopo 3 s, prendo la piu' simile") }
+            else { usleep(200_000) }
         }
-        var cand = c.windows.filter {
-            ($0.owningApplication?.applicationName ?? "").contains("AudioGridderServer") && $0.title != "AudioGridderServer"
-                && $0.frame.width >= 50 && $0.frame.height >= 50
-        }
-        let uguali = cand.filter { $0.title == titolo }
         if !uguali.isEmpty { cand = uguali }
         // PROVATO 06/12/2026 (SubBoomBass2): DUE finestre con lo stesso nome e misura, una nascosta (livello 3, fuori
         // schermo): prima le finestre visibili del livello normale.
@@ -211,8 +235,9 @@ final class FinestraAmiga: NSObject, SCStreamOutput, @unchecked Sendable {
         if fermo { return }
         vecchio?.stopCapture { _ in }
         var errAvvio: Error?
-        st.startCapture { e in errAvvio = e; fatto.signal() }
-        _ = fatto.wait(timeout: .now() + 5)
+        let partito = DispatchSemaphore(value: 0)
+        st.startCapture { e in errAvvio = e; partito.signal() }
+        _ = partito.wait(timeout: .now() + 5)
         if let e = errAvvio { log("cattura: non parte (\(e)) -> immagini di AudioGridder"); sorgente = "ag"; return }
         lock.lock()
         flusso = st; catturaMisura = (mw, mh); wid = fin.windowID; doveFin = limitiFinestra(fin.windowID)
@@ -309,9 +334,11 @@ final class FinestraAmiga: NSObject, SCStreamOutput, @unchecked Sendable {
                 lock.lock()
                 let u = ultima; ultima = nil
                 if rifai { rifai = false; vecchia = nil }
+                var motivo = perche
                 let sp = spazio, m = agMisura, xor = capa & 1 != 0
+                let formato = scegliFormato()
                 lock.unlock()
-                guard let (q0, _) = u else { continue }
+                guard let (q0, tFoto) = u else { continue }
                 let t0 = adesso()
                 lock.lock(); ultimaFatta = q0; lock.unlock()
                 // rimpicciolire per stare nello spazio dell'Amiga
@@ -323,6 +350,7 @@ final class FinestraAmiga: NSObject, SCStreamOutput, @unchecked Sendable {
                 guard q.w <= 2000, q.h <= 2000 else { continue }
                 let rgb = inRGB(q)
                 if let (mw, mh) = m { lock.lock(); fattore = (Float(mw) / Float(q.w), Float(mh) / Float(q.h)); lock.unlock() }
+                if let v = vecchia, v.count != q.w * q.h * formato.byte { vecchia = nil }   // formato cambiato: tutto da capo
                 if vecchia == nil || vw != q.w || vh != q.h {
                     var b = Byte(); b.u16be(q.w); b.u16be(q.h); b.byte(latin1(titolo, max: 79))
                     lockInvio.lock(); defer { lockInvio.unlock() }
@@ -330,8 +358,38 @@ final class FinestraAmiga: NSObject, SCStreamOutput, @unchecked Sendable {
                     inviata = (q.w, q.h)
                     vecchia = nil
                 }
-                try mandaCambi(vecchia, rgb, q.w, q.h, xor: xor)
-                vecchia = rgb; vw = q.w; vh = q.h
+                // 24/12/2026: i dati nel formato scelto (8 bit: la tavolozza si rifa' solo se i colori non ci stanno piu')
+                var dati = rgb, prima: [UInt8] = []
+                switch formato {
+                case .rgb24: break
+                case .rgb16: dati = inRGB16(rgb)
+                case .lut8:
+                    let ora = adesso()
+                    var nuova = tavolozza == nil
+                    if let tv = tavolozza, ora - tTav > 1 {
+                        let e = tv.errore(rgb)
+                        if e > max(100, errTav * 2) { nuova = true }
+                    }
+                    if nuova {
+                        let tv = Tavolozza(da: rgb, q.w, q.h)
+                        tavolozza = tv; errTav = tv.errore(rgb); tTav = ora
+                        if vecchia != nil { motivo = "colori nuovi, tavolozza rifatta" }
+                        vecchia = nil                                   // indici nuovi: si rimanda tutto
+                    }
+                    dati = tavolozza!.indici(rgb)
+                    if vecchia == nil {
+                        var b = Byte(); b.u16be(256); b.byte(tavolozza!.rgb)
+                        prima = Array("PALE".utf8); var l = Byte(); l.u32be(b.b.count); prima += l.b + b.b
+                    }
+                }
+                let intera = vecchia == nil
+                let mandati = try mandaCambi(vecchia, dati, q.w, q.h, xor: xor, bpp: formato.byte, formato: formato.rawValue, prima: prima)
+                // misura dei cambi grandi (preset, apertura): quanti KB e quanto e' passato dalla foto alla fine dell'invio
+                if mandati >= 65536 {
+                    log("finestra: \(intera ? "immagine intera (\(motivo))" : "cambio grande") \(mandati / 1024) KB a \(formato.nome), "
+                        + "partita tutta \(Int((adesso() - tFoto) * 1000)) ms dopo la foto")
+                }
+                vecchia = dati; vw = q.w; vh = q.h
                 lock.lock(); mandate += 1; lock.unlock()
                 let resto = pausa - (adesso() - t0)
                 if resto > 0 { usleep(UInt32(resto * 1_000_000)) }
@@ -366,9 +424,23 @@ final class FinestraAmiga: NSObject, SCStreamOutput, @unchecked Sendable {
         return out
     }
 
-    private func mandaCambi(_ vecchia: [UInt8]?, _ img: [UInt8], _ iw: Int, _ ih: Int, xor: Bool = false) throws {
+    /// Formato delle immagini: quello voluto dall'Amiga, se RackFinestra lo sa fare (chiamare sotto `lock`).
+    private func scegliFormato() -> FormatoFinestra {
+        let sa16 = capa & 2 != 0, sa8 = capa & 4 != 0
+        switch voluto {
+        case 1: return .rgb24
+        case 2: return sa16 ? .rgb16 : .rgb24
+        default: return sa8 ? .lut8 : sa16 ? .rgb16 : .rgb24
+        }
+    }
+
+    /// Manda i quadretti cambiati; torna i byte messi in rete (0 = niente da mandare).
+    @discardableResult
+    private func mandaCambi(_ vecchia: [UInt8]?, _ img: [UInt8], _ iw: Int, _ ih: Int, xor: Bool = false,
+                            bpp: Int = 3, formato: Int = 0, prima: [UInt8] = []) throws -> Int {
         let qy = (ih + QUADRO - 1) / QUADRO, qx = (iw + QUADRO - 1) / QUADRO
         var tutto = Byte(capienza: 65536)
+        tutto.byte(prima)
         var crudo = [UInt8](), z = [UInt8](), dx = [UInt8]()
         let vv = vecchia ?? []
         img.withUnsafeBytes { n in vv.withUnsafeBytes { o in
@@ -381,8 +453,8 @@ final class FinestraAmiga: NSObject, SCStreamOutput, @unchecked Sendable {
                         for tx in 0..<qx {
                             let px = tx * QUADRO, pw = min(QUADRO, iw - px)
                             for y in py..<(py + ph) {
-                                let k = (y * iw + px) * 3
-                                if memcmp(n.baseAddress! + k, o.baseAddress! + k, pw * 3) != 0 { cambiati[tx] = true; break }
+                                let k = (y * iw + px) * bpp
+                                if memcmp(n.baseAddress! + k, o.baseAddress! + k, pw * bpp) != 0 { cambiati[tx] = true; break }
                             }
                         }
                     }
@@ -395,8 +467,8 @@ final class FinestraAmiga: NSObject, SCStreamOutput, @unchecked Sendable {
                     let px = x0 * QUADRO, pw = min(x * QUADRO, iw) - px
                     crudo.removeAll(keepingCapacity: true)
                     for y in py..<(py + ph) {
-                        let k = (y * iw + px) * 3
-                        crudo.append(contentsOf: UnsafeRawBufferPointer(rebasing: n[k..<(k + pw * 3)]))
+                        let k = (y * iw + px) * bpp
+                        crudo.append(contentsOf: UnsafeRawBufferPointer(rebasing: n[k..<(k + pw * bpp)]))
                     }
                     // delta XOR (RackFinestra 0.9): nuovo ^ vecchio, riga per riga dello stesso rettangolo
                     let usaXor = xor && vecchia != nil
@@ -404,9 +476,9 @@ final class FinestraAmiga: NSObject, SCStreamOutput, @unchecked Sendable {
                         dx.removeAll(keepingCapacity: true); dx.reserveCapacity(crudo.count)
                         var i = 0
                         for y in py..<(py + ph) {
-                            let k = (y * iw + px) * 3
-                            for j in 0..<(pw * 3) { dx.append(crudo[i + j] ^ o[k + j]) }
-                            i += pw * 3
+                            let k = (y * iw + px) * bpp
+                            for j in 0..<(pw * bpp) { dx.append(crudo[i + j] ^ o[k + j]) }
+                            i += pw * bpp
                         }
                     }
                     let fonte = usaXor ? dx : crudo
@@ -418,19 +490,20 @@ final class FinestraAmiga: NSObject, SCStreamOutput, @unchecked Sendable {
                     let lz = nz > 0 && nz < fonte.count
                     // XOR non compresso non serve a niente: allora il nuovo crudo (tipo 0)
                     let tipo = lz ? (usaXor ? 2 : 1) : 0
-                    var h = Byte(); h.u16be(px); h.u16be(py); h.u16be(pw); h.u16be(ph); h.u8(tipo); h.u8(0); h.u16be(0)
+                    var h = Byte(); h.u16be(px); h.u16be(py); h.u16be(pw); h.u16be(ph); h.u8(tipo); h.u8(formato); h.u16be(0)
                     let corpo = lz ? Array(z[0..<nz]) : crudo
                     tutto.byte(Array("RECT".utf8)); tutto.u32be(h.b.count + corpo.count); tutto.byte(h.b); tutto.byte(corpo)
                     byte += corpo.count
                 }
             }
         } }
-        if tutto.b.isEmpty { return }
+        if tutto.b.count <= prima.count { return 0 }
         tutto.byte(Array("QFIN".utf8)); tutto.u32be(0)                 // fine dell'immagine: l'Amiga la mostra ora
-        guard let s else { return }
-        let t = tettoOra()
+        guard let s else { return 0 }
+        lock.lock(); let toccata = adesso() - tTocco < 1.5; lock.unlock()
+        let t = toccata ? tettoPieno() : tettoOra()
         let banda = self.banda <= 0 ? t : (t > 0 ? min(self.banda, t) : self.banda)
-        if banda <= 0 { lockInvio.lock(); defer { lockInvio.unlock() }; try s.manda(tutto.b); return }
+        if banda <= 0 { lockInvio.lock(); defer { lockInvio.unlock() }; try s.manda(tutto.b); return tutto.b.count }
         // "secchiello": credito al ritmo scelto (massimo SCORTA_INVIO). I cambi piccoli (un tasto, una manopola)
         // partono SUBITO; solo le immagini grandi vengono dosate, cosi' la V4 non perde pacchetti audio.
         var i = 0
@@ -447,6 +520,7 @@ final class FinestraAmiga: NSObject, SCStreamOutput, @unchecked Sendable {
             credito -= Double(p.count)
             i += p.count
         }
+        return tutto.b.count
     }
 
     // ---------------------------------------------------------------- dall'Amiga: mouse, tasti, misura, chiusura
@@ -460,12 +534,15 @@ final class FinestraAmiga: NSObject, SCStreamOutput, @unchecked Sendable {
                 switch tag {
                 case "MOUS" where d.count >= 8:
                     let tipo = Int(d[0]), tasti = Int(d[1])
-                    lock.lock(); let (fx, fy) = fattore; lock.unlock()
+                    lock.lock(); let (fx, fy) = fattore
+                    if tasti != 0 || tipo != 0 || u16be(d, 6) != 0 { tTocco = adesso() }    // clic o rotella, non il solo passaggio
+                    lock.unlock()
                     let x = Float(u16be(d, 2)) * fx, y = Float(u16be(d, 4)) * fy
                     let rot = Int(Int16(bitPattern: UInt16(u16be(d, 6))))
                     if let c = clic { c.manda(tipo, x, y, tasti & 1 != 0, tasti & 2 != 0, tasti & 4 != 0, rot) }
                     else { agMouse?(tipo, x, y, tasti & 1 != 0, tasti & 2 != 0, tasti & 4 != 0, rot) }
                 case "TAST" where d.count >= 3:
+                    lock.lock(); tTocco = adesso(); lock.unlock()
                     if let c = clic { c.tasto(Int(d[0]), Int(d[1]), Int(d[2])) }
                     else if let cod = Tasti.codiciAudioGridder(tipo: Int(d[0]), valore: Int(d[1]), mod: Int(d[2])) { agTasti?(cod) }
                 case "SIZE" where d.count >= 4:
@@ -474,15 +551,24 @@ final class FinestraAmiga: NSObject, SCStreamOutput, @unchecked Sendable {
                         lock.lock()
                         // la finestra si e' solo adattata alla misura gia' mandata (pochi pixel): la misura non cambia,
                         // altrimenti finestra e immagine si inseguirebbero rimpicciolendo di 1 pixel alla volta
-                        if let iv = inviata, abs(mw - iv.0) <= 3, abs(mh - iv.1) <= 3 {} else { spazio = (mw, mh) }
-                        rifai = true
-                        if ultima == nil, let f = ultimaFatta { ultima = (f, adesso()) }   // plugin fermo: si rifa' l'ultima
+                        // 24/12/2026: si rimanda tutto SOLO se lo spazio cambia davvero. Aprendo la finestra l'Amiga manda
+                        // 2-3 SIZE uguali (schermo, finestra aperta, NEWSIZE): erano 3 immagini intere da 330 KB di fila.
+                        // A misura uguale RackFinestra ridisegna da solo dalla sua copia (0.9).
+                        let vicina = inviata.map { abs(mw - $0.0) <= 3 && abs(mh - $0.1) <= 3 } ?? false
+                        let nuovo = (mw, mh)
+                        if !vicina, spazio.map({ $0 != nuovo }) ?? true {
+                            spazio = nuovo
+                            rifai = true; perche = "misura nuova \(mw)x\(mh) dall'Amiga"
+                            if ultima == nil, let f = ultimaFatta { ultima = (f, adesso()) }   // plugin fermo: si rifa' l'ultima
+                        }
                         lock.unlock()
                         sveglia.signal()
                     }
                 case "CAPA" where d.count >= 1:
-                    lock.lock(); capa = Int(d[0]); rifai = true; lock.unlock()       // da qui in poi delta XOR
-                    log("finestra: RackFinestra sa il delta XOR e le immagini intere")
+                    lock.lock(); capa = Int(d[0]); voluto = d.count >= 2 ? Int(d[1]) : 0; rifai = true; perche = "collegato"
+                    let f = scegliFormato(); lock.unlock()       // da qui in poi delta XOR
+                    log("finestra: RackFinestra sa il delta XOR e le immagini intere; immagini a \(f.nome)"
+                        + (capa & 6 == 0 ? " (RackFinestra vecchio: per 8 e 16 bit serve la 0.11)" : ""))
                 case "CHIU":
                     attiva = false
                     chiusaDaAmiga()

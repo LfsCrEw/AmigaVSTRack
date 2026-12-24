@@ -12,7 +12,13 @@ static struct Window *rwin = NULL;
 static UBYTE *rbuf = NULL;
 static int   reg_rid = 0;                /* tutta la finestra da ridisegnare */
 static int   reg_rid_tempo = 0;          /* solo l'orologio (ogni secondo mentre registra) */
-static int   reg_rid_stato = 0;          /* REC partito/fermo: tasto, orologio, stato, riga in fondo */
+static int   reg_rid_stato = 0;          /* 0.26: SOLO i pezzi che cambiano (prima: sempre tasto, orologio, stato e riga in fondo) */
+#define RS_REC   1                       /*   tasto REC, orologio, scritta dello stato */
+#define RS_FMT   2                       /*   WAV / AIFF */
+#define RS_DOVE  4                       /*   Amiga / Mac (o PC) */
+#define RS_CART  8                       /*   la riga della cartella */
+#define RS_PIEDE 16                      /*   la riga in fondo */
+#define RS_STATO (RS_REC | RS_CART | RS_PIEDE)   /* REC partito/fermo o risposta del Bridge */
 static LONG  reg_x = -1, reg_y = -1;     /* prefs REGISTRA_X/Y */
 
 #define RW        600
@@ -36,6 +42,9 @@ static LONG  reg_x = -1, reg_y = -1;     /* prefs REGISTRA_X/Y */
 enum { RZ_REC = 1, RZ_FMT, RZ_FMT_P, RZ_DOVE, RZ_DOVE_P, RZ_CART };      /* i [<] [>] usano az e az + 1 */
 static struct Zona rzona[12];
 static int n_rzone = 0, rzone_si = 1;
+
+/* 0.26: il Bridge per Windows ha la "W" nella versione (SERV): li' si dice PC, altrimenti Mac (segnalato dall'utente 23/12/2026) */
+static const char *nome_ponte(void) { return strchr(ver_bridge, 'W') ? "PC" : "Mac"; }
 
 static void rzona_nuova(int x, int y, int w, int h, int azione, int n)
 {
@@ -71,27 +80,38 @@ static void registra_buf(void)
     sfumato(BORDO, RY_PIEDE, RW - 2 * BORDO, R_PIEDE, 0x26282B, 0x1A1B1E);
 }
 
-static void registra_testo(void)
+static void registra_testo(int q)                       /* 0.26: q = pezzi (RS_...); 32 = anche le scritte fisse */
 {
     char t[260];
     const char *c = reg_dove ? reg_amiga : reg_mac;
     int alto = tela_win->RPort->TxHeight;
-    scrivi(BORDO + 12, (R_TESTA - 4 - alto) / 2, P_AMBRA, "REGISTRA", 0);
-    scrivi(BORDO + 110, (R_TESTA - 4 - alto) / 2, P_GRIGIO, "tutto quello che esce dal rack", RW - BORDO - 122);
-    scrivi_centro(RX_REC + 28, RY_REC, RL_REC - 28, 26, reg_stato == 1 ? P_ROSSO : P_BIANCO, reg_stato == 1 ? "STOP" : "REC");
-    sprintf(t, "%02lu:%02lu", (ULONG)(reg_sec / 60), (ULONG)(reg_sec % 60));
-    scrivi_centro(RX_TEMPO, RY_REC + 2, 80, 22, reg_stato == 1 ? P_ROSSO : P_AMBRA, t);
-    scrivi(RX_TEMPO + 96, RY_REC + (26 - alto) / 2, reg_stato == 2 ? P_ROSSO : P_GRIGIO,
-           reg_stato == 1 ? "sto registrando" : reg_stato == 3 ? "copio sull'Amiga..." : reg_stato == 2 ? "errore" : "fermo",
-           RW - BORDO - 12 - RX_TEMPO - 96);
-    m_gruppo_testo(RX_FMT, RY_RIGA2, 56, "FORMATO", reg_formato ? "AIFF" : "WAV", P_AMBRA, "<", ">");
-    m_gruppo_testo(RX_DOVE, RY_RIGA2, 64, "SALVA SU", reg_dove ? "Amiga" : "Mac", P_AMBRA, "<", ">");
-    scrivi_centro(RX_CART, RY_RIGA2 - 1, RL_CART, 20, P_BIANCO, "Cartella...");
-    sprintf(t, "Cartella: %.230s", *c ? c : reg_dove ? "(scegli una cartella condivisa col Mac)" : "Musica/AmigaVSTRack (sul Mac)");
-    scrivi(RX_FMT, RY_PERC, *c ? P_BIANCO : P_GRIGIO, t, RW - 2 * BORDO - 24);
+    if (q & 32) {
+        scrivi(BORDO + 12, (R_TESTA - 4 - alto) / 2, P_AMBRA, "REGISTRA", 0);
+        scrivi(BORDO + 110, (R_TESTA - 4 - alto) / 2, P_GRIGIO, "tutto quello che esce dal rack", RW - BORDO - 122);
+        m_gruppo_testo(RX_FMT, RY_RIGA2, 56, "FORMATO", NULL, P_AMBRA, "<", ">");
+        m_gruppo_testo(RX_DOVE, RY_RIGA2, 64, "SALVA SU", NULL, P_AMBRA, "<", ">");
+        scrivi_centro(RX_CART, RY_RIGA2 - 1, RL_CART, 20, P_BIANCO, "Cartella...");
+    }
+    if (q & RS_REC) {
+        scrivi_centro(RX_REC + 28, RY_REC, RL_REC - 28, 26, reg_stato == 1 ? P_ROSSO : P_BIANCO, reg_stato == 1 ? "STOP" : "REC");
+        sprintf(t, "%02lu:%02lu", (ULONG)(reg_sec / 60), (ULONG)(reg_sec % 60));
+        scrivi_centro(RX_TEMPO, RY_REC + 2, 80, 22, reg_stato == 1 ? P_ROSSO : P_AMBRA, t);
+        scrivi(RX_TEMPO + 96, RY_REC + (26 - alto) / 2, reg_stato == 2 ? P_ROSSO : P_GRIGIO,
+               reg_stato == 1 ? "sto registrando" : reg_stato == 3 ? "copio sull'Amiga..." : reg_stato == 2 ? "errore" : "fermo",
+               RW - BORDO - 12 - RX_TEMPO - 96);
+    }
+    if (q & RS_FMT)  scrivi_centro(RX_FMT + 20, RY_RIGA2, 56, 18, P_AMBRA, reg_formato ? "AIFF" : "WAV");
+    if (q & RS_DOVE) scrivi_centro(RX_DOVE + 20, RY_RIGA2, 64, 18, P_AMBRA, reg_dove ? "Amiga" : nome_ponte());
+    if (!(q & (RS_CART | RS_PIEDE))) return;
+    if (*c) sprintf(t, "Cartella: %.230s", c);
+    else if (reg_dove) sprintf(t, "Cartella: (scegli una cartella condivisa col %s)", nome_ponte());
+    else sprintf(t, "Cartella: Musica/AmigaVSTRack (sul %s)", nome_ponte());
+    if (q & RS_CART) scrivi(RX_FMT, RY_PERC, *c ? P_BIANCO : P_GRIGIO, t, RW - 2 * BORDO - 24);
+    if (!(q & RS_PIEDE)) return;
     if (reg_stato == 1 || reg_stato == 3) sprintf(t, "File: %.180s", reg_testo);
     else if (reg_testo[0])                sprintf(t, "%s%.180s", reg_stato == 2 ? "" : "Registrato: ", reg_testo);
-    else strcpy(t, reg_dove ? "Il file si scrive sul Mac e si copia sull'Amiga quando premi STOP." : "Premi REC quando vuoi.");
+    else if (reg_dove) sprintf(t, "Il file si scrive sul %s e si copia sull'Amiga quando premi STOP.", nome_ponte());
+    else strcpy(t, "Premi REC quando vuoi.");
     scrivi(BORDO + 12, RY_PIEDE + (R_PIEDE - alto) / 2, reg_stato == 2 ? P_ROSSO : P_GRIGIO, t, RW - 2 * BORDO - 24);
 }
 
@@ -103,7 +123,7 @@ static void disegna_registra(void)
     registra_buf();
     __WritePixelArray(CyberGfxBase, rbuf, 0, 0, RW * 3, rwin->RPort, rwin->BorderLeft, rwin->BorderTop, RW, RH, RECTFMT_RGB);
     SetDrMd(rwin->RPort, JAM1);
-    registra_testo();
+    registra_testo(0xFF);
     reg_rid = 0; reg_rid_tempo = 0; reg_rid_stato = 0;
     UnlockLayerRom(rwin->WLayer);
 }
@@ -132,28 +152,25 @@ static void disegna_tempo_registra(void)
 static void disegna_stato_registra(void)
 {
     struct RastPort *r;
+    int q = reg_rid_stato;
     if (!rwin || !rbuf) return;
     su_registra();
     if (!strato_libero()) return;                       /* resta reg_rid_stato: si riprova al giro dopo */
     r = rwin->RPort;
-    tasto(RX_REC, RY_REC, RL_REC, 26, reg_stato == 1);
-    cerchio(RX_REC + 16, RY_REC + 13, 6, reg_stato == 1 ? 0xC01010 : 0x502020, reg_stato == 1 ? 0xFF8080 : 0x805050);
-    rett(RX_TEMPO, RY_REC + 2, 80, 22, 0x101418); rilievo(RX_TEMPO, RY_REC + 2, 80, 22, 0x050607, 0x50545A);
-    rett(RX_FMT + 20, RY_RIGA2, 56, 18, 0x101418);  rilievo(RX_FMT + 20, RY_RIGA2, 56, 18, 0x050607, 0x50545A);   /* WAV/AIFF */
-    rett(RX_DOVE + 20, RY_RIGA2, 64, 18, 0x101418); rilievo(RX_DOVE + 20, RY_RIGA2, 64, 18, 0x050607, 0x50545A);  /* Mac/Amiga */
-    __WritePixelArray(CyberGfxBase, rbuf, RX_FMT + 20, RY_RIGA2, RW * 3, r, rwin->BorderLeft + RX_FMT + 20,
-                      rwin->BorderTop + RY_RIGA2, 56, 18, RECTFMT_RGB);
-    __WritePixelArray(CyberGfxBase, rbuf, RX_DOVE + 20, RY_RIGA2, RW * 3, r, rwin->BorderLeft + RX_DOVE + 20,
-                      rwin->BorderTop + RY_RIGA2, 64, 18, RECTFMT_RGB);
-    __WritePixelArray(CyberGfxBase, rbuf, RX_REC, RY_REC, RW * 3, r, rwin->BorderLeft + RX_REC, rwin->BorderTop + RY_REC,
-                      RW - BORDO - 4 - RX_REC, 26, RECTFMT_RGB);                       /* tasto + orologio + stato */
-    __WritePixelArray(CyberGfxBase, rbuf, RX_FMT, RY_PERC, RW * 3, r, rwin->BorderLeft + RX_FMT, rwin->BorderTop + RY_PERC,
-                      RW - 2 * BORDO - 24, r->TxHeight + 2, RECTFMT_RGB);              /* riga della cartella */
-    __WritePixelArray(CyberGfxBase, rbuf, BORDO, RY_PIEDE, RW * 3, r, rwin->BorderLeft + BORDO, rwin->BorderTop + RY_PIEDE,
-                      RW - 2 * BORDO, R_PIEDE, RECTFMT_RGB);                           /* riga in fondo */
+    if (q & RS_REC) {
+        tasto(RX_REC, RY_REC, RL_REC, 26, reg_stato == 1);
+        cerchio(RX_REC + 16, RY_REC + 13, 6, reg_stato == 1 ? 0xC01010 : 0x502020, reg_stato == 1 ? 0xFF8080 : 0x805050);
+        casella(RX_TEMPO, RY_REC + 2, 80, 22);
+        pezzo_copia(RX_REC, RY_REC, RW - BORDO - 4 - RX_REC, 26);              /* tasto + orologio + stato */
+    }
+    if (q & RS_FMT)  { casella(RX_FMT + 20, RY_RIGA2, 56, 18);  pezzo_copia(RX_FMT + 20, RY_RIGA2, 56, 18); }   /* WAV/AIFF */
+    if (q & RS_DOVE) { casella(RX_DOVE + 20, RY_RIGA2, 64, 18); pezzo_copia(RX_DOVE + 20, RY_RIGA2, 64, 18); }  /* Mac/Amiga */
+    if (q & RS_CART)  pezzo_copia(RX_FMT, RY_PERC, RW - 2 * BORDO - 24, r->TxHeight + 2);                   /* riga della cartella */
+    if (q & RS_PIEDE) pezzo_copia(BORDO, RY_PIEDE, RW - 2 * BORDO, R_PIEDE);                                /* riga in fondo */
     SetDrMd(r, JAM1);
-    registra_testo();                                   /* le scritte che non cambiano ricadono identiche su se stesse */
-    reg_rid_stato = 0; reg_rid_tempo = 0;
+    registra_testo(q);                                  /* 0.26: solo le scritte dei pezzi rifatti */
+    reg_rid_stato = 0;
+    if (q & RS_REC) reg_rid_tempo = 0;
     UnlockLayerRom(rwin->WLayer);
 }
 
@@ -189,7 +206,7 @@ static void scegli_cartella_amiga(void)
     if (!(fr = AllocAslRequestTags(ASL_FileRequest, TAG_DONE))) return;
     if (AslRequestTags(fr,
             ASLFR_Window, (ULONG)rwin,
-            ASLFR_TitleText, (ULONG)"Cartella per le registrazioni (condivisa col Mac)",
+            ASLFR_TitleText, (ULONG)(strchr(ver_bridge, 'W') ? "Cartella per le registrazioni (condivisa col PC)" : "Cartella per le registrazioni (condivisa col Mac)"),
             ASLFR_InitialDrawer, (ULONG)(reg_amiga[0] ? reg_amiga : "SYS:"),
             ASLFR_DrawersOnly, TRUE,
             TAG_DONE)) {
@@ -210,7 +227,7 @@ static void registra_rec(void)
     int l = strlen(c);
     if (coll != 2) { avvisa("Bridge non collegato"); return; }
     if (reg_stato == 1) { d[0] = 0; d[1] = (UBYTE)reg_formato; d[2] = (UBYTE)reg_dove; d[3] = 0; manda("REGI", d, 4); return; }
-    if (reg_dove && !l) { strcpy(reg_testo, "Scegli prima la cartella dell'Amiga (Cartella...)"); reg_stato = 2; reg_rid_stato = 1; return; }
+    if (reg_dove && !l) { strcpy(reg_testo, "Scegli prima la cartella dell'Amiga (Cartella...)"); reg_stato = 2; reg_rid_stato |= RS_STATO; return; }
     if (l > 250) l = 250;
     d[0] = 1; d[1] = (UBYTE)reg_formato; d[2] = (UBYTE)reg_dove;
     memcpy(d + 3, c, l); d[3 + l] = 0;
@@ -227,15 +244,15 @@ static void clic_registra(int x, int y)
         case RZ_REC:  registra_rec(); return;
         case RZ_FMT:  case RZ_FMT_P:
             if (reg_stato == 1) return;                      /* mentre registra non si cambia */
-            reg_formato = !reg_formato; salva_prefs_zitto(); reg_rid_stato = 1; return;     /* solo i pezzi che cambiano */
+            reg_formato = !reg_formato; salva_prefs_zitto(); reg_rid_stato |= RS_FMT; return;   /* 0.26: solo WAV/AIFF */
         case RZ_DOVE: case RZ_DOVE_P:
             if (reg_stato == 1) return;
-            reg_dove = !reg_dove; if (reg_stato == 2) { reg_stato = 0; reg_testo[0] = 0; }
-            salva_prefs_zitto(); reg_rid_stato = 1; return;
+            reg_dove = !reg_dove; if (reg_stato == 2) { reg_stato = 0; reg_testo[0] = 0; reg_rid_stato |= RS_REC; }
+            salva_prefs_zitto(); reg_rid_stato |= RS_DOVE | RS_CART | RS_PIEDE; return;
         case RZ_CART:
             if (reg_stato == 1) return;
-            if (reg_dove) { scegli_cartella_amiga(); reg_rid_stato = 1; }
-            else if (coll == 2) { manda("CMAC", NULL, 0); strcpy(reg_testo, "Scegli la cartella sullo schermo del Mac"); reg_stato = 0; reg_rid_stato = 1; }
+            if (reg_dove) { scegli_cartella_amiga(); reg_rid_stato |= RS_CART | RS_PIEDE; }
+            else if (coll == 2) { manda("CMAC", NULL, 0); sprintf(reg_testo, "Scegli la cartella sullo schermo del %s", nome_ponte()); reg_stato = 0; reg_rid_stato |= RS_STATO; }
             else avvisa("Bridge non collegato");
             return;
         }
@@ -273,7 +290,7 @@ static void mixer_regs(void)
     /* "Registrato: ..." lo manda gia' il Bridge (AVVI): qui solo gli errori, che il Bridge non annuncia */
     if (reg_stato == 2) avvisa(reg_testo);
     if ((prima == 1) != (reg_stato == 1)) rec_tasto_rid = 1;   /* solo il tasto REC del rack (rosso mentre registra) */
-    reg_rid_stato = 1;                                          /* nella finestra REGISTRA: solo le parti che cambiano */
+    reg_rid_stato |= RS_STATO;                                  /* nella finestra REGISTRA: solo le parti che cambiano */
 }
 
 static void mixer_cmac(void)
@@ -283,5 +300,5 @@ static void mixer_cmac(void)
     prendi_testo(msg, fine, t, sizeof(t));
     reg_testo[0] = 0;
     if (t[0]) { strcpy(reg_mac, t); salva_prefs_zitto(); }       /* vuoto = annullato sul Mac */
-    reg_rid_stato = 1;
+    reg_rid_stato |= RS_CART | RS_PIEDE;
 }

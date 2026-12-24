@@ -1,6 +1,6 @@
-AMIGA VST RACK 0.25 - GUIDA RAPIDA / QUICK START GUIDE
+AMIGA VST RACK 0.27 - GUIDA RAPIDA / QUICK START GUIDE
 ========================================================
-Amiga: VSTRack 0.25 - Mac: Amiga VST Bridge 1.0z - Windows: 1.0yW6
+Amiga: VSTRack 0.27 - Mac: Amiga VST Bridge 1.0z (24.12.2026) - Windows: 1.0yW8
 (English below)
 
 
@@ -23,7 +23,7 @@ COSA TI SERVE
   https://audiogridder.com : installalo prima di tutto il resto.
 - Al posto del Mac puoi usare un PC Windows a 64 bit (VERSIONE DI PROVA):
   AudioGridderServer per Windows, avviato normalmente e NON da
-  amministratore, e il Bridge AmigaVstBridge_v1.0yW6_Windows.zip dalla
+  amministratore, e il Bridge AmigaVstBridge_v1.0yW8_Windows dalla
   stessa pagina del Bridge Mac. Segui il LEGGIMI.txt che e' dentro lo
   zip al posto del punto 1, poi continua dal punto 2.
 
@@ -34,7 +34,7 @@ a) Installa e apri AudioGridderServer. La prima volta controlla tutti
    i plugin del Mac: puo' metterci parecchio, lascialo finire.
    Consiglio: dove puoi scegliere, usa i plugin VST3.
 b) Scarica sul Mac il Bridge, che e' un archivio A PARTE:
-   AmigaVstBridge_v1.0z_Mac.zip da
+   AmigaVstBridge_v1.0z-24.12_Mac da
    https://github.com/LfsCrEw/AmigaVSTRack/releases
    Aprilo e sposta "Amiga VST Bridge" in Applicazioni. La prima volta
    macOS lo blocca (Gatekeeper): segui il file "PRIMO AVVIO" che trovi
@@ -146,7 +146,7 @@ WHAT YOU NEED
   https://audiogridder.com and install it first.
 - Instead of the Mac you can use a 64-bit Windows PC (TEST VERSION):
   AudioGridderServer for Windows, started normally and NOT as
-  administrator, and the Bridge AmigaVstBridge_v1.0yW6_Windows.zip from
+  administrator, and the Bridge AmigaVstBridge_v1.0yW8_Windows from
   the same page as the Mac Bridge. Follow the README.txt in the zip
   instead of step 1, then go on from step 2.
 
@@ -155,7 +155,7 @@ a) Install and open AudioGridderServer. The first time it checks all
    the plugins of the Mac: it can take a while, let it finish.
    Tip: when you can choose, use the VST3 plugins.
 b) Download the Bridge on the Mac, it is a SEPARATE archive:
-   AmigaVstBridge_v1.0z_Mac.zip from
+   AmigaVstBridge_v1.0z-24.12_Mac from
    https://github.com/LfsCrEw/AmigaVSTRack/releases
    Open it and move "Amiga VST Bridge" to Applications. The first time
    macOS blocks it (Gatekeeper): follow the "FIRST START" file in the

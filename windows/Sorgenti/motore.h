@@ -82,6 +82,14 @@ struct Canale {                                     // SOLO il filo dell'audio
     static constexpr size_t LUNGO = 8 + BLOCCO * 4;
     std::array<std::array<uint8_t, LUNGO>, 64> mandati;     // per rimandare quelli che la rete perde ("RIMA")
     std::array<int, 64> mandatiSeq;
+    std::array<size_t, 64> mandatiLen{};            // W7: quanti byte ha quel pacchetto (8 = silenzio corto)
+    bool silenzioCorto = false;                     // W7: RackA1 0.9 lo dice nel FILL (capacita', bit 0)
+    // W8: RackA1 0.10 (bit 1): "N blocchi di silenzio" in 10 byte e FILL radi; conta il numero dei pacchetti, non i byte
+    bool multi = false;
+    bool ultimoZitto = true;                        // W8: l'ultimo blocco mandato era silenzio
+    // W8: con FILL radi, in silenzio la coda scende di 4 prima di riempirsi: 2 blocchi in piu' (fermi di 39 ms = buchi)
+    int extra() const { return multi && ultimoZitto ? 2 : 0; }
+    int attesaPrimo = 0, attesaN = 0;               // silenzi tenuti da parte per il prossimo pacchetto multiplo
 };
 
 struct Diagnosi {                                   // di chi e' il buco: numeri per canale, ogni 5 s
@@ -110,6 +118,8 @@ private:
     std::set<int> voluti, parcVoluti; std::string ipVoluto; bool cambiati = true;
     int64_t pos = 0;
     bool haAnticipo = false; double anticipo = 0;
+    std::vector<double> storiaAvanti; size_t iStoria = 0;    // W7: "avanti" degli ultimi ~2 s
+    double tLogAnticipo = 0, eccessoDetto = 0;
     std::mutex lkStato;
     std::vector<StatoCanale> stato;
     double renderMax = 0, renderMedio = 0, renderMaxFin = 0, tRenderMax = 0, giroMax = 0;
@@ -126,6 +136,8 @@ private:
     void prevedi(Canale &c, double ora);
     void rimanda(Canale &c, int primo, int quanti);
     int manda(Canale &c, int n, bool zitto);         // blocchi davvero mandati
+    int mandaGiri(Canale &c, int n, bool zitto);
+    void svuota(Canale &c);                          // W8: i silenzi tenuti da parte
     // 1.0yW5: un giro del filo non fa piu' di ~4 ms di suono nuovo, poi torna a leggere la rete. Con un plugin pesante
     // (3-6 ms a blocco) 20 blocchi di fila erano 70-80 ms senza leggere i FILL: pause finte, previsione che esagera, "pieni".
     static constexpr double GIRO_MAX = 0.004;

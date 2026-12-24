@@ -95,6 +95,9 @@ private:
     void cmdMixer(int i, int ingresso, int uscita, int volume, int muto, int zitto, int fx);
     void smista(const std::vector<Midi> &m, const char *via);
     void comando(const std::string &tag, const Byti &d);
+    void cpuAmiga(const std::string &t);             // W8: "CPUA" da VSTRack 0.27
+    double tCpuLog = 0, tScesa = 0;
+    std::atomic<bool> cpuCarica{false};
     void filoNote();
     void filoRegia();
     void filoLed();

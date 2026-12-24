@@ -82,14 +82,22 @@ final class Servizio: @unchecked Sendable {
         tCresciuta = ora
         obiettivo = min(16, obiettivo + 2)
         let o = obiettivo
-        DispatchQueue.global().async { log("riserva automatica: buco -> \(o) blocchi (~\(o * 256 * 1000 / 47931) ms) fino a brano fermo") }
+        DispatchQueue.global().async { log("riserva automatica: buco -> \(o) blocchi (~\(o * 256 * 1000 / 47931) ms), torna giu' dopo 15 s senza buchi") }
     }
+    // 24/12/2026 (utente: "perde il tempo"): la riserva cresciuta per un buco restava alta fino a brano fermo, anche
+    // 85 ms invece di 42: ogni nota in ritardo di 40 ms per tutto il brano. Ora scende anche suonando: dopo 15 s senza
+    // buchi, 2 blocchi ogni 5 s. Le note seguono senza scatti (anticipo che scende di 50 ms al secondo).
+    private var tScesa = 0.0
     private func riservaTornaBase() {               // ogni 5 s dal filo del log
         guard riservaAuto, obiettivo > riservaBase else { return }
         let ora = adesso()
-        guard ora - tUltimaNota > 10, ora - tCresciuta > 10 else { return }
-        obiettivo = riservaBase
-        log("riserva automatica: brano fermo -> di nuovo \(obiettivo) blocchi (~\(obiettivo * 256 * 1000 / 47931) ms)")
+        if ora - tUltimaNota > 10, ora - tCresciuta > 10 {
+            obiettivo = riservaBase
+            log("riserva automatica: brano fermo -> di nuovo \(obiettivo) blocchi (~\(obiettivo * 256 * 1000 / 47931) ms)")
+        } else if ora - tCresciuta > 15, ora - tScesa >= 5 {
+            obiettivo = max(riservaBase, obiettivo - 2); tScesa = ora
+            log("riserva automatica: 15 s senza buchi -> \(obiettivo) blocchi (~\(obiettivo * 256 * 1000 / 47931) ms)")
+        }
     }
     var baseSuono: Int { imp.baseSuono }
     private(set) var uscitaAHI = false
@@ -140,6 +148,8 @@ final class Servizio: @unchecked Sendable {
     }
 
     func avviso(_ t: String) { log(t); invia("AVVI", latin1(t, max: 110)) }
+    /// 1.0z: note e clock di OctaMED dal cavo FTDI (Cavo.swift)
+    private(set) lazy var cavo = Cavo(smista: { [weak self] m in self?.smista(m, via: "cavo") }, avviso: { [weak self] t in self?.avviso(t) })
 
     func mandaSlot(_ s: Slot) {
         lock.lock()
@@ -334,6 +344,7 @@ final class Servizio: @unchecked Sendable {
         f.agTasti = { [weak ag] c in try? ag?.tasti(c) }
         f.audioSoffre = { [weak self] in self?.audioSoffre() ?? false }
         f.tettoOra = { [weak self] in self?.tettoFinestra() ?? 0 }
+        f.tettoPieno = { [weak self] in self?.tettoFinestra(senzaFreno: true) ?? 0 }
         f.chiusaDaAmiga = { [weak self, weak f] in
             Thread.detachNewThread { if let self, let f, self.fin === f { self.chiudiFinestra() } }
         }
@@ -363,7 +374,49 @@ final class Servizio: @unchecked Sendable {
     /// Banda lasciata alla finestra: rete della V4 meno l'audio che sta andando (~190 KB/s per canale vivo; i
     /// parcheggiati non costano). Minimo 40 KB/s: i cambi piccoli passano, le immagini grandi arrivano piu' lente.
     private var ultimoTetto = -1
-    private func tettoFinestra() -> Double {
+    /// VSTRack 0.27 (24/12/2026): la CPU vera dell'Amiga ogni 2 s, "cpu|fermo_ms|chi|fila_ms|chi|nome:perc,...".
+    /// I FERMI (multitasking fermo oltre 25 ms) subito nel registro, col probabile colpevole: e' il nome dei BUCHI.
+    /// Il riepilogo ogni 30 s.
+    private var tCpuLog = 0.0
+    private func cpuAmiga(_ t: String) {
+        let c = t.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        guard c.count >= 6, let perc = Int(c[0]), let fermo = Int(c[1]), let fila = Int(c[3]) else { return }
+        let top = c[5].split(separator: ",").map { p -> String in
+            let q = p.split(separator: ":"); return q.count == 2 ? "\(q[0]) \(q[1])%" : String(p) }.joined(separator: ", ")
+        if fermo >= 25 { log("AMIGA FERMA \(fermo) ms (multitasking bloccato; probabile: \(c[2])) | CPU \(perc)%, \(top)") }
+        regolaFinestra(carica: perc >= 85 || fermo >= 40, calma: perc < 70 && fermo < 25)
+        let ora = adesso()
+        if ora - tCpuLog >= 30 {
+            tCpuLog = ora
+            log("AMIGA: CPU \(perc)% | \(top)" + (fila >= 100 ? " | in testa di fila per \(fila) ms: \(c[4])" : ""))
+        }
+    }
+
+    /// IMMAGINI CHE RALLENTANO DA SOLE (24/12/2026, misura col misuratore di VSTRack 0.27): ogni pacchetto che passa
+    /// costa al driver di rete della V4 (v4net.device), che intanto ferma TUTTA l'Amiga: con la finestra di un plugin
+    /// aperta arrivava al 67% della CPU e faceva fermi di 32-87 ms (buchi nel suono). Ora, con la finestra aperta:
+    /// Amiga sopra l'85% o un fermo da 40 ms -> immagini a meta' (MAI sotto meta'); 8 s sotto il 70% -> +25% ogni 4 s.
+    /// Prima scendevano fino al 15% e risalivano solo sotto il 55%: restavano a 25 KB/s e un cambio di preset arrivava
+    /// sull'Amiga secondi dopo (utente 24/12: "chi non guarda anche il Mac non vede che ha cambiato il preset").
+    private let lockFa = NSLock()
+    private var fattoreFin = 1.0, calmiFin = 0
+    private func regolaFinestra(carica: Bool, calma: Bool) {
+        lock.lock(); let aperta = fin != nil; lock.unlock()
+        lockFa.lock()
+        let f0 = fattoreFin
+        if !aperta { fattoreFin = 1; calmiFin = 0 }
+        else if carica { fattoreFin = max(0.5, f0 * 0.5); calmiFin = 0 }
+        else if calma { calmiFin += 1; if calmiFin >= 4 && calmiFin % 2 == 0 { fattoreFin = min(1, f0 * 1.25) } }
+        else { calmiFin = 0 }
+        let f1 = fattoreFin
+        lockFa.unlock()
+        guard aperta, f1 != f0 else { return }
+        let kb = Int(tettoFinestra() / 1024)
+        if f1 < f0 { log("finestra: Amiga carica, immagini rallentate a \(kb) KB/s (\(Int(f1 * 100))%)") }
+        else if f1 >= 1 { log("finestra: immagini di nuovo a velocita' piena (\(kb) KB/s)") }
+    }
+
+    private func tettoFinestra(senzaFreno: Bool = false) -> Double {
         guard imp.reteV4 > 0 else { return 0 }
         // canali IN USO (non parcheggiati), anche se in questo momento l'Amiga tace: proprio quando la rete e' piena
         // i FILL non arrivano, e contare solo i "vivi" alzerebbe il tetto nel momento peggiore
@@ -373,7 +426,8 @@ final class Servizio: @unchecked Sendable {
             ultimoTetto = kb
             log("finestra: tetto \(min(kb, imp.bandaFinestra > 0 ? imp.bandaFinestra : kb)) KB/s (rete V4 \(imp.reteV4) meno \(vivi) canali audio)")
         }
-        return Double(kb) * 1024
+        lockFa.lock(); let fa = senzaFreno ? 1 : fattoreFin; lockFa.unlock()
+        return max(20, Double(kb) * fa) * 1024
     }
 
     /// Qualche canale ha la coda sull'Amiga sotto meta' della riserva: la finestra del plugin salta immagini.
@@ -563,9 +617,10 @@ final class Servizio: @unchecked Sendable {
         case "TEMP" where d.count >= 3:             // VSTRack 0.22: BPM in decimi (2 byte) e 1 = sempre dal rack
             tempo.dalRack(decimi: Int(d[0]) << 8 | Int(d[1]), soloRack: d[2] != 0, aMano: d.count >= 4 && d[3] != 0)
         case "CMAC": scegliCartellaMac()
-        case "SERI" where d.count >= 1:
-            if d[0] != 0 { avviso("Bridge Swift: il MIDI dal cavo FTDI arriva presto; usa 'Attiva MED senza cavo'") }
+        case "SERI" where d.count >= 1:             // 1.0z: "Attiva MED: dal cavo FTDI" = note e clock di OctaMED dal cavo
+            if d[0] != 0 { cavo.accendi() } else { cavo.spegni() }
         case "STAT": for s in slot { mandaSlot(s) }
+        case "CPUA": cpuAmiga(String(decoding: d, as: UTF8.self))
         default: break                              // le etichette sconosciute si saltano
         }
     }
@@ -598,6 +653,7 @@ final class Servizio: @unchecked Sendable {
             } catch {
                 log("Regia chiusa (\(error)). I plugin restano caricati e suonano; aspetto che VSTRack torni.")
             }
+            cavo.spegni(motivo: ", VSTRack scollegato")    // 1.0z: il cavo torna libero; il rack lo richiede quando torna
             lockInvio.lock(); self.c = nil; lockInvio.unlock()
             lock.lock(); collegatoDa = ""; lock.unlock()
             c.chiudi()

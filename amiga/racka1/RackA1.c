@@ -1,4 +1,4 @@
-/* RackA1 - AmigaVSTRack Fase A1 (06/12/2026, 0.8 del 19/12/2026) - SkIzZoLFs / LfsCrew
+/* RackA1 - AmigaVSTRack Fase A1 (06/12/2026, 0.10 del 24/12/2026) - SkIzZoLFs / LfsCrew
  *
  * Riceve audio dal Mac in UDP e lo suona su un canale Arne (16 bit stereo, DMA, interrupt).
  * La Vampire fa da orologio: dopo ogni blocco suonato manda al Mac un pacchetto FILL
@@ -10,6 +10,11 @@
  *                 0.7: + persi u32 | pieni u32 | recuperati u32 (28 byte; chi legge solo i primi 16 non se ne accorge)
  *                 0.8: + sveglia u32 | ricezione u32 | invio u32 (40 byte): fermi piu' lunghi di questo task, in us
  *   Amiga -> Mac  "RIMA" | primo seq u16 | quanti u16                                   (8 byte, 0.7)
+ *   0.9: Mac -> Amiga "ARNE" | seq | frame SENZA PCM (8 byte) = un blocco di SILENZIO; FILL di 44 byte: + capacita' u32
+ *        (bit 0 = capisce il silenzio corto). Il Bridge lo usa solo se lo legge nel FILL: un RackA1 vecchio non lo riceve.
+ *   0.10: Mac -> Amiga "ARNE" | seq | frame | quanti u16 (10 byte) = "quanti" blocchi di silenzio, numeri seq..seq+quanti-1;
+ *        capacita' bit 1 = lo capisce. Da quando ne arriva uno (= Bridge nuovo) i FILL diventano RADI: uno ogni 4 blocchi
+ *        suonati se arriva silenzio, ogni 2 se arriva suono; subito se la coda scende a 3; comunque ogni 50 ms.
  *
  * Arne (Scoperte-Amiga/audio-arne.md, codice di The Arniex):
  *   canale n a $DFF400+n*$10: PTR, LEN (coppie = 2 frame), VOL, CTRL 5 = 16 bit stereo continuo, PER.
@@ -28,6 +33,12 @@
  * 0.8 (19/12/2026): misura dove resta fermo. Quando l'Amiga manda dati al Mac i FILL arrivano tardi (fino a 200 ms): e' la
  *      fila della rete o siamo fermi noi? "sveglia" = da quando Arne ha finito un blocco a quando il task riparte,
  *      "ricezione" = svuotare la porta, "invio" = il sendto del FILL. Il massimo degli ultimi 2-4 secondi.
+ * 0.9 (24/12/2026): SILENZIO CORTO. Misura dell'utente: Amiga al 98% "facendo nulla" (Miami 32%, v4net 20%, tre RackA1
+ *      33%) con tre canali a volume 0: ognuno riceveva 188 pacchetti da 1 KB al secondo di zeri. Ora il silenzio arriva in
+ *      8 byte e qui si copia dal blocco di silenzio: la rete porta ~1/100 dei byte e la scheda di rete lavora meno.
+ * 0.10 (24/12/2026): PACCHETTI RADI. Con 0.9 l'Amiga restava al 77-81% in silenzio: v4net 51%, Miami 24%. Costa il NUMERO
+ *      di pacchetti, non la grandezza: 188 dal Mac + 188 FILL (anzi di piu': un FILL anche a ogni pacchetto arrivato) al
+ *      secondo per canale. Ora in silenzio ~47 + ~47, suonando 188 + ~94.
  * 0.6: PRI fino a 21 (VSTRack lo lancia con PRI=21): trascinando le finestre input.device (pri 20) non lo blocca piu'.
  *
  * Uso: RackA1 [PORTA=n] [CANALE=n] [FRAME=n] [CODA=n] [PARTI=n] [VOL=n] [PER=n] [PRI=n]
@@ -51,7 +62,7 @@
 #include <stdio.h>
 #include "tempo.h"
 
-static const char versione[] = "$VER: RackA1 0.8 (19.12.2026) AmigaVSTRack Fase A1 - SkIzZoLFs / LfsCrew";
+static const char versione[] = "$VER: RackA1 0.10 (24.12.2026) AmigaVSTRack Fase A1 - SkIzZoLFs / LfsCrew";
 
 /* ---------------- hardware ---------------- */
 #define REG16(a)   (*(volatile UWORD *)(a))
@@ -335,7 +346,7 @@ static ULONG fermo_us(int quale)
 
 static void manda_fill(LONG s, struct sockaddr_in *mac, UWORD ultimo_seq, ULONG persi, ULONG pieni, ULONG recuperati)
 {
-    UBYTE p[40];
+    UBYTE p[44];
     ULONG coda = M.wr - M.rd;
     p[0] = 'F'; p[1] = 'I'; p[2] = 'L'; p[3] = 'L';
     put16(p + 4, ultimo_seq);
@@ -346,7 +357,8 @@ static void manda_fill(LONG s, struct sockaddr_in *mac, UWORD ultimo_seq, ULONG 
     put32(p + 20, pieni);
     put32(p + 24, recuperati);
     { int k; for (k = 0; k < 3; k++) put32(p + 28 + 4 * k, fermo_us(k)); }
-    sendto(s, p, 40, 0, (struct sockaddr *)mac, sizeof(*mac));
+    put32(p + 40, 3);                    /* capacita': bit 0 = silenzio corto (0.9), bit 1 = silenzio multiplo + FILL radi (0.10) */
+    sendto(s, p, 44, 0, (struct sockaddr *)mac, sizeof(*mac));
 }
 
 static void chiedi_rima(LONG s, struct sockaddr_in *mac, UWORD primo, UWORD quanti)
@@ -398,6 +410,9 @@ int main(void)
     UWORD ultimo_seq = 0; int seq_noto = 0;
     ULONG vecchi_di_fila = 0, ripartenze = 0;
     ULONG pacchetti = 0, persi = 0, vecchi = 0, scartati = 0, pieni = 0, recuperati = 0;
+    int mac_multi = 0, ultimo_zitto = 1;     /* 0.10: il Mac manda silenzi multipli (FILL radi); l'ultimo arrivato era silenzio */
+    ULONG fill_fatti = 0;                    /* 0.10: blocchi suonati (o buchi) al FILL precedente */
+    unsigned long long t_fill = 0;
     unsigned long long t_stampa, t_giro, t_fermo;
 
     rd = ReadArgs("PORTA/N,CANALE/N,FRAME/N,CODA/N,PARTI/N,VOL/N,PER/N,PRI/N", arg, NULL);
@@ -486,55 +501,65 @@ int main(void)
         for (;;) {
             LONG dl = sizeof(da);
             LONG len = recvfrom(s, pkt, 8 + frame * 4 + 64, 0, (struct sockaddr *)&da, &dl);
-            UWORD seq, nfr;
+            UWORD seq, nfr, primo, quanti, qb;
+            const UBYTE *dati;
             if (len < 0) break;
             if (len < 8 || pkt[0] != 'A' || pkt[1] != 'R' || pkt[2] != 'N' || pkt[3] != 'E') { scartati++; continue; }
-            seq = be16(pkt + 4); nfr = be16(pkt + 6);
-            if (nfr != frame || len != (LONG)(8 + nfr * 4)) { scartati++; continue; }
+            primo = be16(pkt + 4); nfr = be16(pkt + 6);
+            if (nfr != frame || (len != (LONG)(8 + nfr * 4) && len != 8 && len != 10)) { scartati++; continue; }
+            quanti = len == 10 ? be16(pkt + 8) : 1;         /* 0.10: 10 byte = "quanti" blocchi di silenzio */
+            if (quanti < 1 || quanti > 32) { scartati++; continue; }
+            dati = len == (LONG)(8 + nfr * 4) ? pkt + 8 : M.silenzio;   /* 0.9: 8 byte = un blocco di silenzio */
+            ultimo_zitto = dati == M.silenzio;
             /* Mac nuovo o ripartito (il Bridge prende una porta nuova a ogni avvio): i FILL vanno a lui
              * e la numerazione riparte da quello che manda adesso */
             if (!mac_noto || mac.sin_addr.s_addr != da.sin_addr.s_addr || mac.sin_port != da.sin_port) {
                 if (mac_noto) ripartenze++;
-                mac = da; mac_noto = 1; seq_noto = 0; vecchi_di_fila = 0;
+                mac = da; mac_noto = 1; seq_noto = 0; vecchi_di_fila = 0; mac_multi = 0;
                 Printf("Mac collegato: %ld.%ld.%ld.%ld porta %ld\n",
                 (LONG)((da.sin_addr.s_addr >> 24) & 255), (LONG)((da.sin_addr.s_addr >> 16) & 255),
                 (LONG)((da.sin_addr.s_addr >> 8) & 255), (LONG)(da.sin_addr.s_addr & 255), (LONG)da.sin_port); }
-            pacchetti++;
-            if (seq_noto) {
-                UWORD diff = (UWORD)(seq - (UWORD)(ultimo_seq + 1));
-                if (diff >= 0x8000U) {                           /* doppio o arrivato tardi */
-                    if (metti_rimandato(seq, pkt + 8)) { recuperati++; continue; }   /* 0.7: un perso che torna */
-                    vecchi++;
-                    /* tanti "vecchi" di fila = il Mac e' ripartito da capo (numeri da 0): si riaggancia */
-                    if (++vecchi_di_fila < 16) continue;
-                    ripartenze++;
-                    diff = 0;
-                }
-                vecchi_di_fila = 0;
-                persi += diff;
-                /* 0.7: pochi mancanti e spazio in coda: posti vuoti al loro posto (silenzio finche' non tornano) */
-                if (diff > 0 && diff <= 8 && M.avviato && M.wr - M.rd + diff < M.nslot) {
-                    UWORD k;
-                    for (k = 0; k < diff; k++) {
-                        ULONG j = M.wr % M.nslot;
-                        CopyMem(M.silenzio, M.slot[j], M.frame * 4);
-                        CacheClearE(M.slot[j], M.frame * 4, CACRF_ClearD);
-                        M.slot_seq[j] = (UWORD)(ultimo_seq + 1 + k);
-                        M.slot_vuoto[j] = 1;
-                        M.wr++;
+            if (len == 10) mac_multi = 1;
+            for (qb = 0; qb < quanti; qb++) {               /* 0.10: ogni blocco del pacchetto, col suo numero */
+                seq = (UWORD)(primo + qb);
+                pacchetti++;
+                if (seq_noto) {
+                    UWORD diff = (UWORD)(seq - (UWORD)(ultimo_seq + 1));
+                    if (diff >= 0x8000U) {                           /* doppio o arrivato tardi */
+                        if (metti_rimandato(seq, dati)) { recuperati++; continue; }      /* 0.7: un perso che torna */
+                        vecchi++;
+                        if (qb > 0) continue;           /* 0.10: un pacchetto multiplo vecchio conta una volta sola */
+                        /* tanti "vecchi" di fila = il Mac e' ripartito da capo (numeri da 0): si riaggancia */
+                        if (++vecchi_di_fila < 16) continue;
+                        ripartenze++;
+                        diff = 0;
                     }
-                    if (mac_noto) chiedi_rima(s, &mac, (UWORD)(ultimo_seq + 1), diff);
+                    vecchi_di_fila = 0;
+                    persi += diff;
+                    /* 0.7: pochi mancanti e spazio in coda: posti vuoti al loro posto (silenzio finche' non tornano) */
+                    if (diff > 0 && diff <= 8 && M.avviato && M.wr - M.rd + diff < M.nslot) {
+                        UWORD k;
+                        for (k = 0; k < diff; k++) {
+                            ULONG j = M.wr % M.nslot;
+                            CopyMem(M.silenzio, M.slot[j], M.frame * 4);
+                            CacheClearE(M.slot[j], M.frame * 4, CACRF_ClearD);
+                            M.slot_seq[j] = (UWORD)(ultimo_seq + 1 + k);
+                            M.slot_vuoto[j] = 1;
+                            M.wr++;
+                        }
+                        if (mac_noto) chiedi_rima(s, &mac, (UWORD)(ultimo_seq + 1), diff);
+                    }
                 }
-            }
-            ultimo_seq = seq; seq_noto = 1;
-            if (M.wr - M.rd >= M.nslot) { pieni++; continue; } /* coda piena: il Mac corre troppo */
-            {
-                UBYTE *dst = M.slot[M.wr % M.nslot];
-                CopyMem(pkt + 8, dst, frame * 4);
-                CacheClearE(dst, frame * 4, CACRF_ClearD);
-                M.slot_seq[M.wr % M.nslot] = seq;
-                M.slot_vuoto[M.wr % M.nslot] = 0;
-                M.wr++;                                      /* dopo la copia: l'interrupt lo vede pronto */
+                ultimo_seq = seq; seq_noto = 1;
+                if (M.wr - M.rd >= M.nslot) { pieni++; continue; } /* coda piena: il Mac corre troppo */
+                {
+                    UBYTE *dst = M.slot[M.wr % M.nslot];
+                    CopyMem((APTR)dati, dst, frame * 4);
+                    CacheClearE(dst, frame * 4, CACRF_ClearD);
+                    M.slot_seq[M.wr % M.nslot] = seq;
+                    M.slot_vuoto[M.wr % M.nslot] = 0;
+                    M.wr++;                                      /* dopo la copia: l'interrupt lo vede pronto */
+                }
             }
         }
 
@@ -552,7 +577,16 @@ int main(void)
         {
             unsigned long long t1 = tempo_ora();
             segna(1, t_giro, t1);
-            if (mac_noto) { manda_fill(s, &mac, ultimo_seq, persi, pieni, recuperati); segna(2, t1, tempo_ora()); }
+            if (mac_noto) {
+                /* 0.10: con un Bridge che manda silenzi multipli, FILL radi; con uno vecchio come prima (a ogni giro) */
+                ULONG fatti = M.suonati + M.silenzi, dopo = fatti - fill_fatti;
+                ULONG ogni = ultimo_zitto ? 4 : 2;
+                if (!mac_multi || !M.avviato || dopo >= ogni || (dopo >= 1 && M.wr - M.rd <= 3)
+                    || t1 - t_fill >= (unsigned long long)tempo_hz() / 20) {
+                    manda_fill(s, &mac, ultimo_seq, persi, pieni, recuperati); segna(2, t1, tempo_ora());
+                    fill_fatti = fatti; t_fill = t1;
+                }
+            }
         }
 
         /* riga di stato ogni 5 secondi */

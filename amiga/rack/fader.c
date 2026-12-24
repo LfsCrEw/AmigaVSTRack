@@ -3,7 +3,7 @@
  * Incluso da VSTRack.c, dopo mixer.c. Richiesta dell'utente 09/12/2026: il vecchio "MIXER" (righe con gli effetti)
  * si chiama ora FX; il MIXER vero sono 8 fader, uno per ogni slot del rack, legati al VOLUME del rack:
  *   - fader da trascinare (0..200%, 100 = la riga chiara): valori qualunque, 31, 46, 57...
- *   - "-" "+" e la rotellina: passi di 5
+ *   - "-" "+" e la rotellina: passi di 1, con Shift di 5 (0.26; prima sempre 5, troppo per l'utente)
  *   - MUTE
  * Mentre si trascina si manda al Bridge al massimo ogni 40 ms (il Bridge fa scivolare il volume, niente scatti);
  * al rilascio il valore finale e il modulo del rack. Si ridisegna SOLO la striscia che cambia (meno lag possibile).
@@ -28,6 +28,8 @@ static UBYTE *fbuf = NULL;
 static LONG   fad_x = -1, fad_y = -1;    /* posizione della finestra (prefs FADER_X/Y) */
 static int    fad_rid = 0;               /* tutto da ridisegnare */
 static ULONG  fad_rid_strisce = 0;       /* bit n = striscia n da ridisegnare */
+static ULONG  fad_rid_vol = 0;           /* 0.26: bit n = solo fader e numero della striscia n */
+static ULONG  fad_rid_muto = 0;          /* 0.26: bit n = fader, numero e tasto MUTE della striscia n */
 static int    fad_trascina = -1;         /* striscia che si sta trascinando */
 static int    fad_attesa = -1;           /* striscia con un valore non ancora mandato */
 static ULONG  fad_t_mandato = 0;
@@ -122,7 +124,7 @@ static void disegna_fader(void)
     scrivi(BORDO + 80, (F_TESTA - 4 - fwin->RPort->TxHeight) / 2, P_GRIGIO, "volume degli slot del rack (100% = riga chiara)",
            FW - BORDO - 92);
     for (i = 0; i < F_STRISCE; i++) fstriscia_testo(i);
-    fad_rid = 0; fad_rid_strisce = 0;
+    fad_rid = 0; fad_rid_strisce = 0; fad_rid_vol = 0; fad_rid_muto = 0;
     UnlockLayerRom(fwin->WLayer);
 }
 
@@ -142,7 +144,38 @@ static void ridisegna_striscia(int i)
     UnlockLayerRom(fwin->WLayer);
 }
 
-/* il rack (o il Mac) ha cambiato volume/MUTE/stato di uno slot: la sua striscia, se il MIXER e' aperto */
+/* 0.26: solo i pezzi che cambiano col volume (fader + numero) e col MUTE (+ il tasto): MAI nome, "-" "+" se non serve.
+ * Nel disegno si rifa' la striscia intera (memoria, nessun lampeggio), sullo schermo si copiano solo quei riquadri. */
+static void ridisegna_striscia_pezzi(int i, int muto)
+{
+    struct Slot *s = &slot[i];
+    int x = f_sx(i), on = s->stato == 2;
+    char t[16];
+    if (!fwin || !fbuf) return;
+    su_fader();
+    fzone_si = 0; fstriscia_buf(i); fzone_si = 1;
+    if (!strato_libero()) { if (muto) fad_rid_muto |= 1UL << i; else fad_rid_vol |= 1UL << i; return; }
+    fad_rid_vol &= ~(1UL << i);
+    if (muto) fad_rid_muto &= ~(1UL << i);
+    pezzo_copia(x, F_TY - F_MANO_H, F_L - 2, F_TL + 2 * F_MANO_H);      /* guida con la manopola */
+    pezzo_copia(x + 4, F_VAL_Y, F_L - 10, 16);                          /* il numero */
+    if (muto && on) pezzo_copia(x + 6, F_MUTO_Y, F_L - 14, 18);
+    SetDrMd(fwin->RPort, JAM1);
+    if (on) {
+        sprintf(t, "%d%%", (int)s->vol);
+        scrivi_centro(x + 4, F_VAL_Y, F_L - 10, 16, s->muto ? P_GRIGIO : P_AMBRA, t);
+        if (muto) scrivi_centro(x + 6, F_MUTO_Y, F_L - 14, 18, s->muto ? P_AMBRA : P_BIANCO, "MUTE");
+    }
+    UnlockLayerRom(fwin->WLayer);
+}
+
+/* il rack (o il Mac) ha cambiato volume/MUTE: solo quei pezzi della sua striscia, se il MIXER e' aperto */
+static void fader_segna_vol(int n)
+{
+    if (fwin && n >= 0 && n < F_STRISCE && n != fad_trascina) fad_rid_muto |= 1UL << n;   /* il colore segue il MUTE */
+}
+
+/* il rack (o il Mac) ha cambiato stato/nome di uno slot: la sua striscia, se il MIXER e' aperto */
 static void fader_segna(int n)
 {
     if (fwin && n >= 0 && n < F_STRISCE && n != fad_trascina) fad_rid_strisce |= 1UL << n;
@@ -164,7 +197,7 @@ static void fader_nuovo_valore(int i, int v, int subito)
     if (v > 200) v = 200;
     if (s->vol == v && !subito) return;
     s->vol = (UBYTE)v;
-    ridisegna_striscia(i);
+    ridisegna_striscia_pezzi(i, 0);                  /* 0.26: solo fader e numero */
     if (subito || (ULONG)(millis() - fad_t_mandato) >= 40) fader_manda(i);
     else fad_attesa = i;                             /* parte al prossimo giro (mixer_tempo... fader_tempo) */
 }
@@ -177,12 +210,18 @@ static void fader_tempo(void)
     if (fad_attesa >= 0 && (ULONG)(millis() - fad_t_mandato) >= 40) fader_manda(fad_attesa);
     if (fwin && !fad_rid && fad_rid_strisce)
         for (i = 0; i < F_STRISCE; i++) if (fad_rid_strisce & (1UL << i)) ridisegna_striscia(i);
+    if (fwin && !fad_rid && (fad_rid_vol | fad_rid_muto))
+        for (i = 0; i < F_STRISCE; i++) {
+            if (fad_rid_strisce & (1UL << i)) continue;          /* gia' rifatta intera */
+            if (fad_rid_muto & (1UL << i)) ridisegna_striscia_pezzi(i, 1);
+            else if (fad_rid_vol & (1UL << i)) ridisegna_striscia_pezzi(i, 0);
+        }
 }
 
 static void chiudi_fader(void)
 {
     if (fad_attesa >= 0) fader_manda(fad_attesa);
-    if (fad_trascina >= 0) { ridisegna_modulo(fad_trascina); fad_trascina = -1; }
+    if (fad_trascina >= 0) { ridisegna_pezzi(fad_trascina, PZ_VOL); fad_trascina = -1; }
     if (fwin) { fad_x = fwin->LeftEdge; fad_y = fwin->TopEdge; CloseWindow(fwin); fwin = NULL; }   /* si riapre li' */
 }
 
@@ -216,12 +255,11 @@ static int fzona_a(int x, int y)
     return -1;
 }
 
-static void passo5(int i, int su)
+static void passo5(int i, int su, int grande)
 {
-    int v = slot[i].vol;
-    v = su ? (v <= 195 ? v / 5 * 5 + 5 : 200) : (v >= 5 ? (v - 1) / 5 * 5 : 0);
+    int v = vol_passo(slot[i].vol, su, grande);
     fader_nuovo_valore(i, v, 1);
-    ridisegna_modulo(i);
+    ridisegna_pezzi(i, PZ_VOL);
 }
 
 static void eventi_fader(void)
@@ -233,6 +271,7 @@ static void eventi_fader(void)
         ULONG cl = im->Class;
         UWORD code = im->Code;
         int x = im->MouseX - fwin->BorderLeft, y = im->MouseY - fwin->BorderTop, k;
+        int grande = (im->Qualifier & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT)) != 0;
         ReplyMsg((struct Message *)im);
         if (cl == IDCMP_CLOSEWINDOW) chiudi = 1;
         else if (cl == IDCMP_REFRESHWINDOW) { BeginRefresh(fwin); EndRefresh(fwin, TRUE); fad_rid = 1; }
@@ -244,9 +283,9 @@ static void eventi_fader(void)
                 if (s->stato != 2) continue;
                 switch (z->azione) {
                 case FZ_GUIDA: fad_trascina = z->n; fader_nuovo_valore(z->n, f_valore_da_y(y), 0); break;
-                case FZ_MENO:  passo5(z->n, 0); break;
-                case FZ_PIU:   passo5(z->n, 1); break;
-                case FZ_MUTO:  s->muto = !s->muto; fader_manda(z->n); ridisegna_striscia(z->n); ridisegna_modulo(z->n); break;
+                case FZ_MENO:  passo5(z->n, 0, grande); break;
+                case FZ_PIU:   passo5(z->n, 1, grande); break;
+                case FZ_MUTO:  s->muto = !s->muto; fader_manda(z->n); ridisegna_striscia_pezzi(z->n, 1); ridisegna_pezzi(z->n, PZ_MUTO); break;
                 }
             }
         } else if (cl == IDCMP_MOUSEMOVE && fad_trascina >= 0) {
@@ -255,11 +294,11 @@ static void eventi_fader(void)
             int n = fad_trascina;
             fad_trascina = -1;
             fader_nuovo_valore(n, slot[n].vol, 1);       /* il valore finale parte sempre */
-            ridisegna_modulo(n);
+            ridisegna_pezzi(n, PZ_VOL);
         } else if (cl == IDCMP_RAWKEY && (code == 0x7A || code == 0x7B) && fad_trascina < 0) {
-            /* rotellina sopra una striscia: passi di 5 */
+            /* rotellina sopra una striscia: passi di 1, con Shift di 5 */
             int i = (x - BORDO - 4) / F_L;
-            if (x >= BORDO + 4 && i >= 0 && i < F_STRISCE && slot[i].stato == 2) passo5(i, code == 0x7A);
+            if (x >= BORDO + 4 && i >= 0 && i < F_STRISCE && slot[i].stato == 2) passo5(i, code == 0x7A, grande);
         }
     }
     if (chiudi) chiudi_fader();

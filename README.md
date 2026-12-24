@@ -9,12 +9,23 @@ and their sound comes back over the network to the Amiga (Arne channels on a Vam
 
 *You make music on the Amiga. The other computer just does the heavy lifting.*
 
-By **SkIzZoLFs / LfsCrew** — beta, version **0.25** (Amiga) / **1.0z** (Mac Bridge) / **1.0yW6** (Windows Bridge, test version).
+By **SkIzZoLFs / LfsCrew** — beta. Released archives: **0.25** (Amiga) / **1.0z** (Mac Bridge) / **1.0yW6** (Windows Bridge, test version).
+Sources in this repository: **0.27** (Amiga) / Mac Bridge of 24.12.2026 / **1.0yW8** (Windows Bridge), in beta testing: the archives come with the next release.
 
 > **AudioGridderServer is required.** The Bridge does not host the plugins itself: it asks
 > [AudioGridder](https://audiogridder.com) Server (free, by other authors, **not included**) to load and
 > run them. Install it on the Mac or PC and start it before the Bridge. Tested with AudioGridderServer 1.2.0 on Apple
 > Silicon and on Windows 11 ARM.
+
+## New in 0.27 (sources, in beta testing)
+
+- **CPU meter**: the real Amiga CPU load (percentage and LED) in the rack header; Amiga stalls, with the likely culprit, in the Bridge log.
+- **Lighter plugin windows** (RackFinestra 0.11 + Mac Bridge): pictures travel in 8 or 16 bit with their own palette, so opening
+  a plugin and changing a preset is several times faster. `RackFinestra COLORI=8|16|24` forces the quality.
+- **OctaMED clock without a cable**, volume in steps of 1 (Shift = 5), MIDI / ARNE / VOL typed by clicking the number.
+- **Lighter GUI** everywhere (rack, MIXER, FX, REC, VSTKeys 0.3): a click redraws only what changes.
+- **Fewer packets** when channels are silent (RackA1 0.10); the audio reserve goes back down by itself after a dropout
+  (Mac Bridge and Windows Bridge 1.0yW8).
 
 ## New in 0.25
 
@@ -148,8 +159,10 @@ copy and it goes deaf).
 
 ## Licence
 
-GPL v3 — see [LICENSE](LICENSE). AudioGridder is a separate program by its own authors and is not part of this
-repository. VST is a trademark of Steinberg Media Technologies GmbH; Audio Unit and macOS are trademarks of Apple Inc.
+Free software under the **GNU General Public License version 3** (see [LICENSE](LICENSE)). You can use, change and
+share it. If you use this code, **you must credit the author**: keep the line *"Based on Amiga VST Rack by SkIzZoLFs /
+LfsCrew"* in the documentation and in the About window (see [NOTICE](NOTICE)). AudioGridder is a separate program by its
+own authors and is not part of this repository. VST is a trademark of Steinberg Media Technologies GmbH; Audio Unit and macOS are trademarks of Apple Inc.
 Windows is a trademark of Microsoft Corporation.
 
 ---
@@ -163,6 +176,11 @@ ai tuoi programmi Amiga (OctaMED SoundStudio compreso, senza cavo MIDI).
 **Serve AudioGridderServer** (gratuito, di altri autori, non incluso): è lui che ospita i plugin. Va installato sul
 Mac o sul PC e acceso prima del Bridge.
 
+**Novità della 0.27 (sorgenti, in prova dai beta tester):** misuratore della CPU dell'Amiga nella testata del rack; finestre
+dei plugin più leggere (8 o 16 bit con la loro tavolozza: aprire un plugin e cambiare preset è molte volte più veloce); clock di
+OctaMED senza cavo; volume di 1 in 1; GUI leggera in tutte le finestre; meno pacchetti di rete quando i canali tacciono; la
+riserva audio torna giù da sola dopo un buco. Gli archivi arrivano con la prossima release.
+
 **Novità della 0.25:** Bridge anche per Windows (versione di prova); tempo ai plugin, con il BPM sul pannello del rack; clock
 MIDI dagli altri programmi Amiga con camd.library, con la scritta INTERNO / ESTERNO che dice chi comanda; meno buchi quando
 l'Amiga o la rete sono occupate; rack più leggero.
@@ -173,6 +191,10 @@ provato con un Amiga vero; x64 e x86 **solo in simulazione (Wine)**, mai su un P
 
 Le cartelle: `amiga/` sorgenti Amiga, `mac/bridge-swift/` il Bridge per Mac, `windows/` il Bridge per Windows, `mac/bridge-python/` il primo Bridge
 (storia), `prove/` i programmi di misura delle prime fasi, `readme/` il readme completo in inglese e italiano.
-I pacchetti pronti sono nelle *Releases*. Licenza GPL v3.
+I pacchetti pronti sono nelle *Releases*.
+
+Software libero con licenza **GNU GPL versione 3** (vedi [LICENSE](LICENSE)): puoi usarlo, cambiarlo e condividerlo.
+Se usi questo codice **devi citare l'autore**: tieni la riga *"Based on Amiga VST Rack by SkIzZoLFs / LfsCrew"* nella
+documentazione e nella finestra Informazioni (vedi [NOTICE](NOTICE)).
 
 Di **SkIzZoLFs / LfsCrew**.

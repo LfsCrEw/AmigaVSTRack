@@ -15,9 +15,13 @@
  *   - 0.6: tastiera. I tasti premuti nella finestra vanno al plugin ("TAST"): si possono scrivere i valori nei campi
  *     (le manopole con il numero sotto, FabFilter...). Il carattere lo fa la keymap dell'Amiga, il Mac lo ribatte
  *     con la sua tastiera. Amiga+C/V/X/A/Z diventano Cmd+... sul Mac (copia, incolla, taglia, tutto, annulla).
- * Il protocollo completo e' scritto in Fase_A2/Mac/finestra.py.
+ *   - 0.11 (24/12/2026, l'utente: cambio preset "quasi 4 secondi di ritardo, e troppo"): IMMAGINI PIU' LEGGERE.
+ *     Il byte 9 dei RECT (prima sempre 0) dice il formato: 0 RGB24, 1 RGB565, 2 indici 8 bit con la tavolozza di
+ *     "PALE". Si tiene una seconda copia nel formato di arrivo (il delta XOR e' fatto li'), poi il rettangolo si
+ *     converte in RGB24 nella copia di sempre e si disegna come prima. CAPA: bit 1|2|4 + formato voluto (COLORI=).
+ * Il protocollo completo e' scritto in Fase_A2/Mac/finestra.py e in BridgeSwift/Sources/AmigaVSTBridge/Finestra.swift.
  *
- * Uso: RackFinestra [PORTA=n] [PRI=n]
+ * Uso: RackFinestra [PORTA=n] [PRI=n] [COLORI=8|16|24]   (senza COLORI sceglie il Bridge: 8 bit)
  */
 #define __ASM__
 #define __REG__(r, t) t
@@ -44,7 +48,7 @@
 #include <netinet/in.h>
 #include <string.h>
 
-static const char versione[] = "$VER: RackFinestra 0.10 (19.12.2026) AmigaVSTRack - SkIzZoLFs / LfsCrew";
+static const char versione[] = "$VER: RackFinestra 0.11 (24.12.2026) AmigaVSTRack - SkIzZoLFs / LfsCrew";
 
 /* 0.7 / 0.2 (08/12/2026): se il rack ha il suo schermo pubblico "AMIGAVSTRACK" la finestra va li', altrimenti sul Workbench */
 static struct Screen *schermo_rack(void)
@@ -99,6 +103,12 @@ static int    qfin_visto = 0;
 static UWORD  sp_x[SPORCHI], sp_y[SPORCHI], sp_w[SPORCHI], sp_h[SPORCHI];
 static int    n_sporchi = 0;
 static UWORD  bb_x0, bb_y0, bb_x1, bb_y1;  /* rettangolo che li contiene tutti (se sono troppi) */
+/* 0.11: copia nel formato di arrivo (2 byte RGB565 o 1 byte indice per punto) e tavolozza degli indici */
+static UBYTE *fimg = NULL;
+static ULONG  fimg_cap = 0;
+static UBYTE  fimg_bpp = 0;              /* 0 = nessuna copia valida */
+static UBYTE  pal[768];
+static UBYTE  colori_voluti = 0;         /* CAPA byte 2: 0 = sceglie il Bridge, 1 = 24, 2 = 16, 3 = 8 bit */
 
 /* ---------- LZ4 block (come DecompTest, provato sulla V4) ---------- */
 static LONG de_lz4(const UBYTE *s, ULONG ns, UBYTE *d, ULONG nd)
@@ -291,22 +301,49 @@ static void prepara_img(void)
 {
     ULONG serve = (ULONG)img_w * img_h * 3;
     n_sporchi = 0;
+    fimg_bpp = 0;
     if (!serve) return;
     if (!(img = cresci(img, &img_cap, serve))) { PutStr("memoria insufficiente per la copia dell'immagine: disegno diretto\n"); return; }
     memset(img, 0, serve);
 }
 
+/* 0.11: da formato di arrivo a RGB24, un rettangolo della copia fimg dentro img */
+static void converti(UWORD x, UWORD y, UWORD w, UWORD h)
+{
+    ULONG r, k;
+    for (r = 0; r < h; r++) {
+        UBYTE *d = img + ((ULONG)(y + r) * img_w + x) * 3;
+        const UBYTE *s = fimg + ((ULONG)(y + r) * img_w + x) * fimg_bpp;
+        if (fimg_bpp == 2) {
+            for (k = 0; k < w; k++, s += 2, d += 3) {
+                UWORD v = (UWORD)(s[0] << 8 | s[1]);
+                UBYTE c;
+                c = (UBYTE)(v >> 11);          d[0] = (UBYTE)(c << 3 | c >> 2);
+                c = (UBYTE)((v >> 5) & 63);    d[1] = (UBYTE)(c << 2 | c >> 4);
+                c = (UBYTE)(v & 31);           d[2] = (UBYTE)(c << 3 | c >> 2);
+            }
+        } else {
+            for (k = 0; k < w; k++, d += 3) {
+                const UBYTE *c = pal + s[k] * 3;
+                d[0] = c[0]; d[1] = c[1]; d[2] = c[2];
+            }
+        }
+    }
+}
+
 static void disegna(const UBYTE *p, ULONG n)
 {
     UWORD x, y, w, h;
-    UBYTE tipo;
+    UBYTE tipo, fmt, bpp;
     ULONG crudi;
     const UBYTE *dati;
     int dw, dh;
     if (!win || n < 12) return;
-    x = u16(p); y = u16(p + 2); w = u16(p + 4); h = u16(p + 6); tipo = p[8];
+    x = u16(p); y = u16(p + 2); w = u16(p + 4); h = u16(p + 6); tipo = p[8]; fmt = p[9];
+    if (fmt > 2) return;                          /* formato sconosciuto: si salta */
+    bpp = (UBYTE)(fmt == 0 ? 3 : fmt == 1 ? 2 : 1);
     dati = p + 12; n -= 12;
-    crudi = (ULONG)w * h * 3;
+    crudi = (ULONG)w * h * bpp;
     if (!w || !h) return;
     if (tipo == 1 || tipo == 2) {
         if (!(pix = cresci(pix, &pix_cap, crudi))) return;
@@ -315,6 +352,31 @@ static void disegna(const UBYTE *p, ULONG n)
     } else if (tipo != 0 || n < crudi) {
         return;                                   /* tipo sconosciuto o corto: si salta */
     }
+    /* 0.11: 16 e 8 bit passano dalla copia nel loro formato, poi diventano RGB24 nella copia di sempre */
+    if (fmt != 0) {
+        ULONG r, k, rb = (ULONG)w * bpp;
+        if (!img || (ULONG)x + w > img_w || (ULONG)y + h > img_h) return;
+        if (fimg_bpp != bpp) {
+            if (tipo == 2) return;                /* delta senza la copia giusta: il Mac rimanda tutto al prossimo SIZE */
+            if (!(fimg = cresci(fimg, &fimg_cap, (ULONG)img_w * img_h * bpp))) { fimg_bpp = 0; return; }
+            memset(fimg, 0, (ULONG)img_w * img_h * bpp);
+            fimg_bpp = bpp;
+        }
+        for (r = 0; r < h; r++) {
+            UBYTE *d = fimg + ((ULONG)(y + r) * img_w + x) * bpp;
+            const UBYTE *s = dati + r * rb;
+            if (tipo == 2) {
+                for (k = 0; k + 4 <= rb; k += 4) *(ULONG *)(d + k) ^= *(const ULONG *)(s + k);
+                for (; k < rb; k++) d[k] ^= s[k];
+            }
+            else memcpy(d, s, rb);
+        }
+        converti(x, y, w, h);
+        if (qfin_visto) segna_sporco(x, y, w, h); else mostra_img(x, y, w, h);
+        n_rect++; n_byte += n;
+        return;
+    }
+    fimg_bpp = 0;                                 /* arrivano di nuovo 24 bit: la copia degli altri formati e' vecchia */
     /* 0.9: nella copia in memoria (XOR o sopra), poi a schermo subito o al QFIN */
     if (img && (ULONG)x + w <= img_w && (ULONG)y + h <= img_h) {
         ULONG r, k, rb = (ULONG)w * 3;
@@ -362,6 +424,13 @@ static int esegui(void)
         }
     } else if (!memcmp(hdr, "RECT", 4)) {
         disegna(msg, msg_len);
+    } else if (!memcmp(hdr, "PALE", 4)) {        /* 0.11: tavolozza degli indici a 8 bit */
+        ULONG nc;
+        if (msg_len >= 2) {
+            nc = u16(msg);
+            if (nc > 256) nc = 256;
+            if (msg_len >= 2 + nc * 3) memcpy(pal, msg + 2, nc * 3);
+        }
     } else if (!memcmp(hdr, "QFIN", 4)) {        /* 0.9: immagine finita: tutta a schermo insieme */
         qfin_visto = 1;
         disegna_sporchi();
@@ -521,7 +590,7 @@ static int finestra_eventi(LONG cs)
 
 int main(void)
 {
-    LONG arg[2] = {0, 0};
+    LONG arg[3] = {0, 0, 0};
     struct RDArgs *rd;
     ULONG porta = 9002;
     LONG pri = 0, pri_vecchia;
@@ -531,10 +600,11 @@ int main(void)
     struct Task *io = FindTask(NULL);
     char *nome_vecchio = io->tc_Node.ln_Name;
 
-    rd = ReadArgs("PORTA/N,PRI/N", arg, NULL);
+    rd = ReadArgs("PORTA/N,PRI/N,COLORI/N", arg, NULL);
     if (!rd) { PrintFault(IoErr(), "RackFinestra"); return 10; }
     if (arg[0]) porta = *(LONG *)arg[0];
     if (arg[1]) pri = *(LONG *)arg[1];
+    if (arg[2]) { LONG c = *(LONG *)arg[2]; colori_voluti = (UBYTE)(c == 24 ? 1 : c == 16 ? 2 : c == 8 ? 3 : 0); }
     FreeArgs(rd);
     if (pri < -5) pri = -5;
     if (pri > 5) pri = 5;
@@ -583,7 +653,7 @@ int main(void)
                     cs_glob = cs;
                     spazio_schermo(cs);                  /* plugin piu' grandi dello schermo: il Mac li riduce subito */
                     qfin_visto = 0; n_sporchi = 0;
-                    { UBYTE c = 1; manda(cs, "CAPA", &c, 1); }   /* 0.9: so il delta XOR e il QFIN */
+                    { UBYTE c[2]; c[0] = 1 | 2 | 4; c[1] = colori_voluti; manda(cs, "CAPA", c, 2); }   /* 0.9: XOR e QFIN; 0.11: 16 e 8 bit */
                     Printf("Mac collegato: %ld.%ld.%ld.%ld\n",
                            (LONG)((da.sin_addr.s_addr >> 24) & 255), (LONG)((da.sin_addr.s_addr >> 16) & 255),
                            (LONG)((da.sin_addr.s_addr >> 8) & 255), (LONG)(da.sin_addr.s_addr & 255));

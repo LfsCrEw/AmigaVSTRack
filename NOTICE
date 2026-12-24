@@ -1,0 +1,18 @@
+Amiga VST Rack (Amiga programs, Bridge for Mac, Bridge for Windows)
+Copyright (C) 2026 SkIzZoLFs / LfsCrew <lfscr3w@gmail.com>
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation, version 3 (see LICENSE). It comes WITHOUT ANY WARRANTY.
+
+Additional term under section 7(b) of the GNU GPL version 3:
+copies and modified versions, as source or as a program, must keep this
+author attribution in their documentation and, if they have one, in their
+About window:
+
+    Based on Amiga VST Rack by SkIzZoLFs / LfsCrew
+
+This applies to the code written by SkIzZoLFs / LfsCrew. Third-party parts keep
+their own terms: the LLVM-MinGW runtime notes in windows/LICENZE_LLVM-MINGW.txt.
+AudioGridder is a separate program by its own authors and is not part of this
+repository. Versions already published keep the terms they were released with.

@@ -1,7 +1,7 @@
 Short:        Play Mac/PC VST plugins from your Amiga
 Author:       SkIzZoLFs / LfsCrew
 Type:         mus/misc
-Version:      0.25 (beta)
+Version:      0.27 (beta)
 Architecture: m68k-amigaos >= 3.1 (68020+, RTG; Vampire V4 Arne or AHI)
 Requires:     68020+, RTG, TCP/IP (Miami), Vampire V4 or AHI, a Mac or PC
 
@@ -19,6 +19,29 @@ network and plays on the Arne channels of the Vampire, together with your
 Amiga software.
 
 You make music on the Amiga. The other computer just does the heavy lifting.
+
+New since 0.25
+--------------
+- CPU METER: the real CPU load of the Amiga (percentage and LED) in the
+  rack header. The credits moved to the window title. When a driver or a
+  program stops the Amiga for a moment, the Bridge log says so, with the
+  likely culprit, next to the sound holes.
+- LIGHTER PLUGIN WINDOWS (RackFinestra 0.11 + the Mac Bridge of
+  24.12.2026): the pictures travel with fewer colours, so opening a plugin
+  and changing a preset is several times faster (before: up to 4 seconds).
+  RackFinestra COLORI=8, 16 or 24 forces the quality; without it the Bridge
+  picks 8 bit. The Windows Bridge still sends full colour for now.
+- OCTAMED CLOCK WITHOUT A CABLE: the clock of OctaMED reaches the plugins
+  even with no serial cable (Preferences: "Clock di OctaMED", can be
+  switched off).
+- Volume in steps of 1 (Shift = steps of 5) in the rack and in the MIXER.
+  MIDI, ARNE and VOL can be typed: click the number.
+- With AHI output, "AHI" is written over the channel. REC says "PC" instead
+  of "Mac" when the Bridge is the Windows one.
+- Lighter GUI in every window (rack, MIXER, FX, REC, VSTKeys 0.3): a click
+  redraws only what changes, no more flicker.
+- Fewer network packets when channels are silent (RackA1 0.10, needs the
+  Bridges of this beta).
 
 New since 0.21
 --------------
@@ -41,7 +64,7 @@ What you can do
   (mouse wheel included): knobs, preset lists, pages... as on the
   Mac or PC.
 - Give every slot its own MIDI channel (1-16 or all), its own Arne channel
-  (4-15), volume (steps of 5) and MUTE.
+  (4-15), volume (steps of 1, Shift = 5) and MUTE.
 - Play the plugins:
     * from OctaMED SoundStudio: notes go to the plugins over the network,
       no cable needed ("Attiva MED");
@@ -53,7 +76,7 @@ What you can do
   number under a knob, type the value, press Return. Amiga+C/V/X/A/Z work
   as copy, paste, cut, select all and undo.
 - MIXER: 8 faders, one per rack slot, tied to the slot volume. Drag for any
-  value, "-" "+" or the mouse wheel for steps of 5, and MUTE.
+  value, "-" "+" or the mouse wheel for steps of 1 (Shift = 5), and MUTE.
 - FX: 4 rows; each row takes an Arne channel (or all of them), sends it
   through up to 3 effect plugins in a chain and out to an Arne channel,
   with its own volume, MUTE and FX ON/OFF (bypass). Click the INPUT or
@@ -86,9 +109,9 @@ Mac side (or a Windows PC, see below):
 - AudioGridder Server (free, third party, install it separately): it hosts
   the plugins. Amiga VST Rack does not include it. Download it from
   https://audiogridder.com
-- "Amiga VST Bridge.app" (version 1.0z), which connects the
+- "Amiga VST Bridge.app" (version 1.0z of 24.12.2026), which connects the
   Amiga, the plugins and the sound. It is a SEPARATE download (not in this
-  archive): AmigaVstBridge_v1.0z_Mac.zip from
+  archive): AmigaVstBridge_v1.0z-24.12_Mac from
   https://github.com/LfsCrEw/AmigaVSTRack/releases
   Universal: Apple Silicon and Intel, macOS 12.3 or newer. Read the file
   about Gatekeeper inside the zip before the first start.
@@ -98,8 +121,8 @@ Mac side (or a Windows PC, see below):
 Windows side, instead of the Mac (TEST VERSION):
 - AudioGridder Server for Windows (64-bit PC), started normally and NOT as
   administrator. 64-bit plugins only.
-- The Bridge for Windows (1.0yW6), a separate download from the same page:
-  AmigaVstBridge_v1.0yW6_Windows.zip
+- The Bridge for Windows (1.0yW8), a separate download from the same page:
+  AmigaVstBridge_v1.0yW8_Windows
   It contains x64 (almost every PC), ARM64 and x86. Only ARM64 was tested
   with a real Amiga; x64 and x86 only in simulation: reports are welcome.
 - Use one Bridge at a time, Mac or Windows, for the same Amiga.
@@ -165,6 +188,28 @@ canali Arne della Vampire, insieme ai tuoi programmi Amiga.
 
 La musica la fai sull'Amiga. L'altro computer fa solo la fatica.
 
+Novità dalla 0.25
+-----------------
+- MISURATORE DELLA CPU: il carico vero dell'Amiga (percentuale e LED)
+  nella testata del rack. I crediti sono passati nel titolo della finestra.
+  Quando un driver o un programma ferma l'Amiga per un attimo, il registro
+  del Bridge lo scrive, col probabile colpevole, accanto ai buchi nel suono.
+- FINESTRE DEI PLUGIN PIÙ LEGGERE (RackFinestra 0.11 + il Bridge Mac del
+  24.12.2026): le immagini viaggiano con meno colori, così aprire un plugin
+  e cambiare preset è molte volte più veloce (prima: fino a 4 secondi).
+  RackFinestra COLORI=8, 16 o 24 impone la qualità; senza, sceglie il
+  Bridge: 8 bit. Il Bridge per Windows per ora manda ancora tutti i colori.
+- CLOCK DI OCTAMED SENZA CAVO: il clock di OctaMED arriva ai plugin anche
+  senza cavo seriale (Preferenze: "Clock di OctaMED", spegnibile).
+- Volume di 1 in 1 (Shift = di 5) nel rack e nel MIXER. MIDI, ARNE e VOL
+  si scrivono a mano: clic sul numero.
+- Con l'uscita AHI sopra il canale c'è scritto "AHI". REC scrive "PC"
+  invece di "Mac" quando il Bridge è quello per Windows.
+- GUI leggera in tutte le finestre (rack, MIXER, FX, REC, VSTKeys 0.3): un
+  clic ridisegna solo quello che cambia, niente più sfarfallio.
+- Meno pacchetti di rete quando i canali tacciono (RackA1 0.10, serve un
+  Bridge di questa beta).
+
 Novità dalla 0.21
 -----------------
 - WINDOWS: adesso c'è un Bridge anche per Windows (versione di prova, vedi
@@ -187,7 +232,7 @@ Cosa puoi fare
   (rotellina compresa): manopole, liste dei preset, pagine... come sul Mac
   o sul PC.
 - Dare a ogni posto il suo canale MIDI (1-16 o tutti), il suo canale Arne
-  (4-15), volume (a passi di 5) e MUTE.
+  (4-15), volume (di 1 in 1, Shift = di 5) e MUTE.
 - Suonare i plugin:
     * da OctaMED SoundStudio: le note arrivano ai plugin in rete, senza
       bisogno di cavi ("Attiva MED");
@@ -235,9 +280,9 @@ Sul Mac (oppure su un PC Windows, vedi sotto):
 - AudioGridder Server (gratuito, di altri autori, da installare a parte):
   è lui che ospita i plugin. Amiga VST Rack non lo contiene. Si scarica
   da https://audiogridder.com
-- "Amiga VST Bridge.app" (versione 1.0z), che collega Amiga,
+- "Amiga VST Bridge.app" (versione 1.0z del 24.12.2026), che collega Amiga,
   plugin e suono. Si scarica A PARTE (non è in questo archivio):
-  AmigaVstBridge_v1.0z_Mac.zip da
+  AmigaVstBridge_v1.0z-24.12_Mac da
   https://github.com/LfsCrEw/AmigaVSTRack/releases
   Universale: Apple Silicon e Intel, macOS 12.3 o più nuovo. Prima del
   primo avvio leggi il file su Gatekeeper che è dentro lo zip.
@@ -247,8 +292,8 @@ Sul Mac (oppure su un PC Windows, vedi sotto):
 Su Windows, al posto del Mac (VERSIONE DI PROVA):
 - AudioGridder Server per Windows (PC a 64 bit), avviato normalmente e NON
   da amministratore. Solo plugin a 64 bit.
-- Il Bridge per Windows (1.0yW6), da scaricare a parte dalla stessa pagina:
-  AmigaVstBridge_v1.0yW6_Windows.zip
+- Il Bridge per Windows (1.0yW8), da scaricare a parte dalla stessa pagina:
+  AmigaVstBridge_v1.0yW8_Windows
   Dentro ci sono x64 (quasi tutti i PC), ARM64 e x86. Solo ARM64 è stato
   provato con un Amiga vero; x64 e x86 solo in simulazione: fateci sapere.
 - Un solo Bridge alla volta, Mac o Windows, per lo stesso Amiga.

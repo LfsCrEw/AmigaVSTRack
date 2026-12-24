@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#define VERSIONE_BRIDGE "1.0yW6"                    // "W" = Windows (il rack la mostra accanto al LED del Bridge)
+#define VERSIONE_BRIDGE "1.0yW8"                    // "W" = Windows (il rack la mostra accanto al LED del Bridge)
 
 using Byti = std::vector<uint8_t>;
 
